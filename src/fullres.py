@@ -96,12 +96,18 @@ def thresholds(hist_cache, first_year, base=(1961, 1990)):
                 pr95=cc.percentile_doy(hist_cache.all('pr', s, e), doy, 95))
 
 
-def truth_indices(cache, thr, prev=None):
-    d = cache.days(0, cache.T)
-    return cc.series_indices(d['tasmax'], d['tasmin'], d['tas'], d['pr'], cache.ylen, thr, prev)
+def truth_indices(cache, thr, prev=None, chunk_years=10):
+    """Indices of a cached run, decoded chunk by chunk (memory ~ chunk_years, not the whole run)."""
+    out, s = [], 0
+    for y0 in range(0, len(cache.ylen), chunk_years):
+        yl = cache.ylen[y0:y0 + chunk_years]; e = s + sum(yl)
+        d = cache.days(s, e)
+        out.append(cc.series_indices(d['tasmax'], d['tasmin'], d['tas'], d['pr'], yl, thr, prev))
+        prev = np.ascontiguousarray(d['pr'][-4:], np.float32); s = e
+    return np.concatenate(out)
 
 
-def emulate_template_major(pool, draws, gT, target_ylen, slopes, thr, log=print, first_year_noprev=True):
+def emulate_template_major(pool, draws, gT, target_ylen, slopes, thr, log=print, first_year_noprev=True, pr_scale=1.0):
     """pool: list of (cache, year_index, gforced). draws (Y, M) pool indices.
     Each template year is loaded once and applied to every (target year, member) that drew it.
     Returns mean indices (Y, 15, C) float32."""
@@ -126,7 +132,7 @@ def emulate_template_major(pool, draws, gT, target_ylen, slopes, thr, log=print,
             tx = d['tasmax'][off:off + L] + slopes['tasmax'][mon] * dg
             tn = d['tasmin'][off:off + L] + slopes['tasmin'][mon] * dg
             tg = d['tas'][off:off + L] + slopes['tas'][mon] * dg
-            pfac = np.exp(slopes['pr'] * dg).astype(np.float32)
+            pfac = np.exp(slopes['pr'] * (dg * pr_scale)).astype(np.float32)
             pr = d['pr'][off:off + L] * pfac[mon]
             if has_prev and not (first_year_noprev and t == 0):
                 pp = d['pr'][0:4] * pfac[11]; npv = 4

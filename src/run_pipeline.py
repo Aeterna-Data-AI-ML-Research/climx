@@ -56,6 +56,8 @@ def main():
     ap.add_argument('--out', default='submission.parquet')
     ap.add_argument('--sample', default=None)
     ap.add_argument('--delete_raw', action='store_true')
+    ap.add_argument('--pr_scale', type=float, default=1.0)   # diagnostic: scale of the precipitation delta
+    ap.add_argument('--save', default=None)                  # validate: save pred/truth indices (npz)
     args = ap.parse_args()
 
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'ref'))
@@ -132,7 +134,8 @@ def main():
     draws = em.template_draws(P, gT, years, args.M, args.bw, rng, share, args.same_max)
     tylen = [365] * 85 + [364]
     log(f'pool {len(pool)} templates, {len(np.unique(draws))} used, M={args.M}')
-    pred = fr.emulate_template_major([(p[0], p[1], p[2]) for p in pool], draws, gT, tylen, slopes, thr, log=log)
+    pred = fr.emulate_template_major([(p[0], p[1], p[2]) for p in pool], draws, gT, tylen, slopes, thr, log=log,
+                                     pr_scale=args.pr_scale)
 
     def to_grid(a):  # (Y,15,C) -> (Y,15,ny,nx) with NaN ocean
         out = np.full((a.shape[0], a.shape[1], mask2d.size), np.nan, np.float32)
@@ -142,10 +145,14 @@ def main():
     if args.mode == 'validate':
         tr_ind = fr.truth_indices(caches[target], thr)
         s, per = cc.score_all(to_grid(tr_ind), to_grid(pred), mask2d, lats)
-        res = dict(target=target, score=s, per={k: round(v, 4) for k, v in zip(cc.IDX, per)}, **{k: v for k, v in vars(args).items() if k in ('M', 'bw', 'same_share', 'same_tau', 'same_max', 'grid')})
+        res = dict(target=target, score=s, per={k: round(v, 4) for k, v in zip(cc.IDX, per)}, **{k: v for k, v in vars(args).items() if k in ('M', 'bw', 'same_share', 'same_tau', 'same_max', 'grid', 'pr_scale')})
         log('RESULT', json.dumps(res))
         with open(f'{args.cache}/results.jsonl', 'a') as f:
             f.write(json.dumps(res) + '\n')
+        if args.save:
+            np.savez(args.save, pred=pred, truth=tr_ind, gT=gT, land_idx=land_idx, mask2d=mask2d, lats=lats,
+                     slopes_pr=slopes['pr'], config=json.dumps(res))
+            log('saved', args.save)
     else:
         import pandas as pd
         sample = pd.read_parquet(args.sample)

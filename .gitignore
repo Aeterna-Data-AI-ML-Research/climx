@@ -24,3 +24,5 @@ __pycache__/
 .DS_Store
 ._*
 kernels_*.csv
+# downloaded Kaggle kernel outputs
+kaggle_*/out/
