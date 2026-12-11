@@ -26,3 +26,4 @@ __pycache__/
 kernels_*.csv
 # downloaded Kaggle kernel outputs
 kaggle_*/out/
+notebook/out/
