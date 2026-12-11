@@ -1,0 +1,26 @@
+# data and caches
+data/
+full/
+litecache*/
+*.nc
+*.npy
+*.npz
+*.h5
+*.parquet
+*.zip
+# third-party content (others' notebooks, competition pages, discussions, upstream repo)
+kernels/
+pages/
+discussions/
+lbdl/
+lb.csv
+ref/
+kaggle_val/
+# credentials
+kaggle.json
+.env
+*.token
+__pycache__/
+.DS_Store
+._*
+kernels_*.csv

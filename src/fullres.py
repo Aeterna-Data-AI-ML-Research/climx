@@ -1,0 +1,140 @@
+"""Native-resolution pipeline: compact land-cell caches + template-major emulation.
+
+Works on any ClimX NetCDF (lite or full). Only AR6 land cells are processed (ocean is not scored).
+Cache layout per source tag:  {tag}_{var}.npy  (T, Cland)  temps int16 (K-250)*200, pr float16 mm/day
+                               {tag}_mm.npz      monthly means per year (Y,12,C) for tasmax,tasmin,tas,pr
+"""
+from __future__ import annotations
+
+import os, time
+import numpy as np
+import h5py
+import climx_core as cc
+from emulator import MONTH_OF_DOY
+
+TEMPS = ('tasmax', 'tasmin', 'tas')
+VARS = TEMPS + ('pr',)
+
+
+def enc_t(x):
+    return np.clip(np.rint((x - 250.0) * 200.0), -32767, 32767).astype(np.int16)
+
+
+def dec_t(q):
+    return q.astype(np.float32) * np.float32(1 / 200.0) + np.float32(250.0)
+
+
+def build_cache(nc_path, out_dir, tag, land_idx, block=365 * 4, log=print):
+    """Stream a ClimX NetCDF file into land-only memmaps + monthly means. Returns ylen list."""
+    os.makedirs(out_dir, exist_ok=True)
+    h = h5py.File(nc_path, 'r') if isinstance(nc_path, str) else nc_path
+    T = h['tas'].shape[1]
+    ny, nx = h['tas'].shape[2], h['tas'].shape[3]
+    C = len(land_idx)
+    nyears = int(np.ceil(T / 365))
+    ylen = [365] * nyears
+    ylen[-1] = T - 365 * (nyears - 1)
+    mm = {v: np.zeros((nyears, 12, C), np.float32) for v in VARS}
+    cnt = np.zeros((nyears, 12), np.int32)
+    outs = {}
+    for v in VARS:
+        dt = np.float16 if v == 'pr' else np.int16
+        outs[v] = np.lib.format.open_memmap(f'{out_dir}/{tag}_{v}.npy', mode='w+', dtype=dt, shape=(T, C))
+    t0 = time.time()
+    for s in range(0, T, block):
+        e = min(T, s + block)
+        days = np.arange(s, e)
+        yr = days // 365; mo = MONTH_OF_DOY[days % 365]
+        for v in VARS:
+            a = h[v][0, s:e].reshape(e - s, ny * nx)[:, land_idx].astype(np.float32)
+            if v == 'pr':
+                a *= 86400.0
+                outs[v][s:e] = a.astype(np.float16)
+            else:
+                outs[v][s:e] = enc_t(a)
+            key = yr * 12 + mo
+            brk = np.flatnonzero(np.diff(key)) + 1
+            for g0, g1 in zip(np.r_[0, brk], np.r_[brk, len(key)]):
+                mm[v][yr[g0], mo[g0]] += a[g0:g1].sum(0)
+        for kk in np.unique(yr * 12 + mo):
+            cnt[kk // 12, kk % 12] += int(((yr * 12 + mo) == kk).sum())
+        log(f'  {tag}: {e}/{T} days  {time.time() - t0:.0f}s')
+    for v in VARS:
+        mm[v] /= np.maximum(cnt, 1)[:, :, None]
+        outs[v].flush()
+    np.savez(f'{out_dir}/{tag}_mm.npz', ylen=np.array(ylen), **mm)
+    return ylen
+
+
+class Cache:
+    def __init__(self, out_dir, tag):
+        self.tag = tag
+        self.a = {v: np.load(f'{out_dir}/{tag}_{v}.npy', mmap_mode='r') for v in VARS}
+        z = np.load(f'{out_dir}/{tag}_mm.npz')
+        self.ylen = list(z['ylen'])
+        self.mm = {v: z[v] for v in VARS}
+        self.T = self.a['tas'].shape[0]
+
+    def days(self, s, e):
+        """decoded float32 arrays for days [s, e)"""
+        out = {}
+        for v in VARS:
+            x = np.asarray(self.a[v][s:e])
+            out[v] = x.astype(np.float32) if v == 'pr' else dec_t(x)
+        return out
+
+    def all(self, v, s=0, e=None):
+        x = np.asarray(self.a[v][s:e])
+        return x.astype(np.float32) if v == 'pr' else dec_t(x)
+
+
+def thresholds(hist_cache, first_year, base=(1961, 1990)):
+    s = (base[0] - first_year) * 365; e = (base[1] - first_year + 1) * 365
+    doy = np.tile(np.arange(365), base[1] - base[0] + 1)
+    return dict(tx90=cc.percentile_doy(hist_cache.all('tasmax', s, e), doy, 90),
+                tn10=cc.percentile_doy(hist_cache.all('tasmin', s, e), doy, 10),
+                pr95=cc.percentile_doy(hist_cache.all('pr', s, e), doy, 95))
+
+
+def truth_indices(cache, thr, prev=None):
+    d = cache.days(0, cache.T)
+    return cc.series_indices(d['tasmax'], d['tasmin'], d['tas'], d['pr'], cache.ylen, thr, prev)
+
+
+def emulate_template_major(pool, draws, gT, target_ylen, slopes, thr, log=print, first_year_noprev=True):
+    """pool: list of (cache, year_index, gforced). draws (Y, M) pool indices.
+    Each template year is loaded once and applied to every (target year, member) that drew it.
+    Returns mean indices (Y, 15, C) float32."""
+    Y, M = draws.shape
+    C = thr['tx90'].shape[1]
+    acc = np.zeros((Y, cc.NIDX, C), np.float64)
+    o = np.empty((cc.NIDX, C), np.float32)
+    used = np.unique(draws)
+    t0 = time.time()
+    for n, k in enumerate(used):
+        cache, yi, gP = pool[k]
+        s = yi * 365
+        has_prev = s >= 4
+        d = cache.days(s - 4 if has_prev else s, s + 365)
+        off = 4 if has_prev else 0
+        tt, rr = np.where(draws == k)
+        for t in np.unique(tt):
+            mult = int((tt == t).sum())
+            L = target_ylen[t]
+            dg = np.float32(gT[t] - gP)
+            mon = MONTH_OF_DOY[:L]
+            tx = d['tasmax'][off:off + L] + slopes['tasmax'][mon] * dg
+            tn = d['tasmin'][off:off + L] + slopes['tasmin'][mon] * dg
+            tg = d['tas'][off:off + L] + slopes['tas'][mon] * dg
+            pfac = np.exp(slopes['pr'] * dg).astype(np.float32)
+            pr = d['pr'][off:off + L] * pfac[mon]
+            if has_prev and not (first_year_noprev and t == 0):
+                pp = d['pr'][0:4] * pfac[11]; npv = 4
+            else:
+                pp = np.zeros((4, C), np.float32); npv = 0
+            cc.indices_year(tx, tn, tg, pr, np.ascontiguousarray(pp, np.float32), npv, 0,
+                            thr['tx90'], thr['tn10'], thr['pr95'], o)
+            acc[t] += mult * o
+        if n % 20 == 0:
+            log(f'  template {n + 1}/{len(used)}  {time.time() - t0:.0f}s')
+    return (acc / M).astype(np.float32)

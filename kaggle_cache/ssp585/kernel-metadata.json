@@ -1,0 +1,17 @@
+{
+ "id": "moranzavdi/climx-cache-ssp585",
+ "title": "climx cache ssp585",
+ "code_file": "build.py",
+ "language": "python",
+ "kernel_type": "script",
+ "is_private": true,
+ "enable_gpu": false,
+ "enable_tpu": false,
+ "enable_internet": false,
+ "dataset_sources": [
+  "dtdoww/climx-full-resolution-data"
+ ],
+ "competition_sources": [],
+ "kernel_sources": [],
+ "model_sources": []
+}
