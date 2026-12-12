@@ -37,6 +37,14 @@
   Native LOSO SSP370 was 0.1742, so the leaderboard/LOSO ratio is 0.53 (Arsen's was about 0.69). Remaining slots: 12, 13, 14 Dec + 15 Dec before 10:59 UTC.
 - The sample_submission is NOT in official units (R95p ~1e-7); the official code gives R95p in mm (verify_indices.py). Ignore the sample's values.
 
+## What tracks the leaderboard (2026-12-12 analysis)
+- Arsen's 0.144 native = MEAN of 3 LOSO folds (126/370/585) -> 0.100 LB. Compare our 3-fold mean, not SSP370 alone.
+- Template sampling noise is negligible (<=0.4% of truth var) -> more M / per-band draws won't help.
+- 2100 (364 days) carries ~1/4 of the SSP370 score (GSL 0.595 -> 0.077 without it); already modelled.
+- Precip indices are noise-limited (out-of-sample ceiling < 0); pr delta irrelevant (kaggle_diag/analyze.py).
+- GMST model: SSP245 forecast robust across tau/BC variants; SSP126 fold biased +0.12 K (extrapolation).
+- Lite 3-fold screen (M=100): bw 0.5 0.1868, 0.8 0.1878, 0.3 0.1828, 1.2 0.1864; same_share 0.5 -> 0.1888.
+
 ## Next
 1. Validation v2 with all 4 caches -> pick M, bw, same-year share from LOSO only.
 2. Steps above. Never submit / publish / make public without the owner's explicit OK (1 submission per day).

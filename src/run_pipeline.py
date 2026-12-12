@@ -57,7 +57,8 @@ def main():
     ap.add_argument('--sample', default=None)
     ap.add_argument('--delete_raw', action='store_true')
     ap.add_argument('--pr_scale', type=float, default=1.0)   # diagnostic: scale of the precipitation delta
-    ap.add_argument('--save', default=None)                  # validate: save pred/truth indices (npz)
+    ap.add_argument('--save', default=None)
+    ap.add_argument('--oracle_gmst', action='store_true')    # diagnostic only: target forced GMST = cubic fit of its actual GMST                  # validate: save pred/truth indices (npz)
     args = ap.parse_args()
 
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'ref'))
@@ -106,6 +107,8 @@ def main():
     g_tr = {s: model(feats[s][165:]) for s in train}
     if target in G:
         log(f'GMST rmse vs actual {np.sqrt(np.mean((gT - G[target]) ** 2)):.3f}')
+    if args.oracle_gmst and target in G:
+        tt = np.arange(len(G[target])); gT = np.polyval(np.polyfit(tt, G[target], 3), tt); log('ORACLE GMST (diagnostic)')
 
     # 4. pool + patterns
     pool, pg, pmm = [], [], {v: [] for v in fr.VARS}
@@ -145,7 +148,7 @@ def main():
     if args.mode == 'validate':
         tr_ind = fr.truth_indices(caches[target], thr)
         s, per = cc.score_all(to_grid(tr_ind), to_grid(pred), mask2d, lats)
-        res = dict(target=target, score=s, per={k: round(v, 4) for k, v in zip(cc.IDX, per)}, **{k: v for k, v in vars(args).items() if k in ('M', 'bw', 'same_share', 'same_tau', 'same_max', 'grid', 'pr_scale')})
+        res = dict(target=target, score=s, per={k: round(v, 4) for k, v in zip(cc.IDX, per)}, **{k: v for k, v in vars(args).items() if k in ('M', 'bw', 'same_share', 'same_tau', 'same_max', 'grid', 'pr_scale', 'oracle_gmst')})
         log('RESULT', json.dumps(res))
         with open(f'{args.cache}/results.jsonl', 'a') as f:
             f.write(json.dumps(res) + '\n')
