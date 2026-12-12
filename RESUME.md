@@ -32,6 +32,9 @@
   4. `kaggle kernels push -p notebook` (private run; produces submission.parquet + run_info.json)
 - Local smoke test: `CLIMX_SMOKE=40` (every 40th land cell) with fake caches from lite data, all cells pass in ~1 min.
 
+## Candidates
+All submission candidates are named CLIxx and tracked in `experiments/CANDIDATES.md` (next free ID listed there).
+
 ## Submissions
 - 2026-12-11 23:57 UTC (counts for 11 Dec): notebook v1 (M=200, bw=0.5, same_share=0), public **0.09240**, about rank 208/430.
   Native LOSO SSP370 was 0.1742, so the leaderboard/LOSO ratio is 0.53 (Arsen's was about 0.69). Remaining slots: 12, 13, 14 Dec + 15 Dec before 10:59 UTC.
