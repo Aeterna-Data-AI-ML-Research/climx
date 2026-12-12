@@ -77,6 +77,19 @@ def fit_patterns(pool_mm, pool_g, ridge=0.0):
     return out
 
 
+def fit_patterns_multi(pool_mm, pool_X, ridge=1e-6):
+    """Per cell and month OLS of monthly means on several forced predictors pooled over templates.
+    pool_X (N, P). Returns dict var -> slopes (P, 12, C). pr fitted on log."""
+    X = pool_X - pool_X.mean(0)
+    G = np.linalg.solve(X.T @ X + ridge * np.eye(X.shape[1]), X.T)          # (P, N)
+    out = {}
+    for v, mm in pool_mm.items():
+        x = np.log(mm + 0.01) if (v == 'pr' or v.endswith('_sd')) else mm
+        x = x - x.mean(0)
+        out[v] = np.tensordot(G, x, axes=(1, 0)).astype(np.float32)        # (P, 12, C)
+    return out
+
+
 # ----------------------------------------------------------------------------- generation
 class Pool:
     """Template pool: list of (daily arrays dict, year index offsets, forced gmst, scenario tag, calendar year)."""
@@ -104,13 +117,15 @@ class Pool:
         return np.array([it[3] != 'hist' for it in self.items])
 
 
-def template_draws(pool, gT, years, M, bw, rng, same_year_share=None, same_year_max=0):
+def template_draws(pool, gT, years, M, bw, rng, same_year_share=None, same_year_max=0, aT=None, bw_a=0.0):
     """Returns (Y, M) indices into pool.items. Stratified sampling from kernel weights.
     same_year_share: function(year)->share of M drawn from same calendar year SSP templates."""
     gP = pool.g; pyr = pool.year; pss = pool.is_ssp
     out = np.empty((len(years), M), np.int64)
     for t, (y, g) in enumerate(zip(years, gT)):
         w = np.exp(-0.5 * ((gP - g) / bw) ** 2)
+        if bw_a > 0 and aT is not None:                  # also match the aerosol state of the template
+            w = w * np.exp(-0.5 * ((pool.a - aT[t]) / bw_a) ** 2)
         w /= w.sum()
         k_same = 0
         if same_year_share is not None and y <= same_year_max:

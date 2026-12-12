@@ -1,0 +1,22 @@
+{
+ "id": "moranzavdi/climx-native-3fold-cand",
+ "title": "climx native 3fold cand",
+ "code_file": "climx_val3.py",
+ "language": "python",
+ "kernel_type": "script",
+ "is_private": true,
+ "enable_gpu": false,
+ "enable_tpu": false,
+ "enable_internet": false,
+ "dataset_sources": [],
+ "competition_sources": [
+  "climx-main-track"
+ ],
+ "kernel_sources": [
+  "moranzavdi/climx-cache-hist",
+  "moranzavdi/climx-cache-ssp126",
+  "moranzavdi/climx-cache-ssp370",
+  "moranzavdi/climx-cache-ssp585"
+ ],
+ "model_sources": []
+}

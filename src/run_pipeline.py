@@ -57,8 +57,11 @@ def main():
     ap.add_argument('--sample', default=None)
     ap.add_argument('--delete_raw', action='store_true')
     ap.add_argument('--pr_scale', type=float, default=1.0)   # diagnostic: scale of the precipitation delta
-    ap.add_argument('--save', default=None)
-    ap.add_argument('--oracle_gmst', action='store_true')    # diagnostic only: target forced GMST = cubic fit of its actual GMST                  # validate: save pred/truth indices (npz)
+    ap.add_argument('--save', default=None)                  # validate: save pred/truth indices (npz)
+    ap.add_argument('--oracle_gmst', action='store_true')    # diagnostic only: target forced GMST = cubic fit of its actual GMST
+    ap.add_argument('--patterns', default='g')               # g: slopes on forced GMST; ga: GMST + aerosol (SO2 response)
+    ap.add_argument('--bw_a', type=float, default=0.0)       # >0: template kernel also on aerosol state
+    ap.add_argument('--t_shrink', type=float, default=1.0)   # scale of the temperature deltas
     args = ap.parse_args()
 
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'ref'))
@@ -105,6 +108,8 @@ def main():
     g_hist = model(feats[train[0]][:165])  # 1850-2014
     gT = model(feats[target][165:])
     g_tr = {s: model(feats[s][165:]) for s in train}
+    AER = 2                                        # forcing_features column: fast SO2 response (normalised)
+    a_hist = feats[train[0]][:165, AER]; aT = feats[target][165:, AER]; a_tr = {s: feats[s][165:, AER] for s in train}
     if target in G:
         log(f'GMST rmse vs actual {np.sqrt(np.mean((gT - G[target]) ** 2)):.3f}')
     if args.oracle_gmst and target in G:
@@ -116,29 +121,35 @@ def main():
     for yi in range(len(hc.ylen)):
         if hc.ylen[yi] == 365:
             gp = g_hist[HIST0 - 1850 + yi]
-            pool.append((hc, yi, gp, 'hist', HIST0 + yi)); pg.append(gp)
+            pool.append((hc, yi, gp, 'hist', HIST0 + yi, a_hist[HIST0 - 1850 + yi])); pg.append(gp)
             for v in fr.VARS: pmm[v].append(hc.mm[v][yi])
     for s in train:
         c = caches[s]
         for yi in range(len(c.ylen)):
             if c.ylen[yi] == 365:
-                pool.append((c, yi, g_tr[s][yi], s, 2015 + yi)); pg.append(g_tr[s][yi])
+                pool.append((c, yi, g_tr[s][yi], s, 2015 + yi, a_tr[s][yi])); pg.append(g_tr[s][yi])
                 for v in fr.VARS: pmm[v].append(c.mm[v][yi])
     pg = np.array(pg)
-    slopes = em.fit_patterns({v: np.stack(pmm[v]) for v in fr.VARS}, pg)
-    slopes = {v: np.ascontiguousarray(slopes[v], np.float32) for v in slopes}
+    pa = np.array([p[5] for p in pool])
+    slopes_a = None
+    if args.patterns == 'ga':
+        sl = em.fit_patterns_multi({v: np.stack(pmm[v]) for v in fr.VARS}, np.column_stack([pg, pa]))
+        slopes = {v: np.ascontiguousarray(sl[v][0]) for v in sl}; slopes_a = {v: np.ascontiguousarray(sl[v][1]) for v in sl}
+    else:
+        slopes = em.fit_patterns({v: np.stack(pmm[v]) for v in fr.VARS}, pg)
+        slopes = {v: np.ascontiguousarray(slopes[v], np.float32) for v in slopes}
 
     # 5. draws
     class P: pass
-    P.g = pg; P.year = np.array([p[4] for p in pool]); P.is_ssp = np.array([p[3] != 'hist' for p in pool])
+    P.g = pg; P.a = pa; P.year = np.array([p[4] for p in pool]); P.is_ssp = np.array([p[3] != 'hist' for p in pool])
     rng = np.random.default_rng(args.seed)
     share = (lambda y: args.same_share * np.exp(-(y - 2015) / args.same_tau)) if args.same_share > 0 else None
     years = np.arange(2015, 2101)
-    draws = em.template_draws(P, gT, years, args.M, args.bw, rng, share, args.same_max)
+    draws = em.template_draws(P, gT, years, args.M, args.bw, rng, share, args.same_max, aT=aT, bw_a=args.bw_a)
     tylen = [365] * 85 + [364]
     log(f'pool {len(pool)} templates, {len(np.unique(draws))} used, M={args.M}')
-    pred = fr.emulate_template_major([(p[0], p[1], p[2]) for p in pool], draws, gT, tylen, slopes, thr, log=log,
-                                     pr_scale=args.pr_scale)
+    pred = fr.emulate_template_major([(p[0], p[1], p[2], p[5]) for p in pool], draws, gT, tylen, slopes, thr, log=log,
+                                     pr_scale=args.pr_scale, aT=aT, slopes_a=slopes_a, t_shrink=args.t_shrink)
 
     def to_grid(a):  # (Y,15,C) -> (Y,15,ny,nx) with NaN ocean
         out = np.full((a.shape[0], a.shape[1], mask2d.size), np.nan, np.float32)
@@ -148,7 +159,7 @@ def main():
     if args.mode == 'validate':
         tr_ind = fr.truth_indices(caches[target], thr)
         s, per = cc.score_all(to_grid(tr_ind), to_grid(pred), mask2d, lats)
-        res = dict(target=target, score=s, per={k: round(v, 4) for k, v in zip(cc.IDX, per)}, **{k: v for k, v in vars(args).items() if k in ('M', 'bw', 'same_share', 'same_tau', 'same_max', 'grid', 'pr_scale', 'oracle_gmst')})
+        res = dict(target=target, score=s, per={k: round(v, 4) for k, v in zip(cc.IDX, per)}, **{k: v for k, v in vars(args).items() if k in ('M', 'bw', 'same_share', 'same_tau', 'same_max', 'grid', 'pr_scale', 'oracle_gmst', 'patterns', 'bw_a', 't_shrink')})
         log('RESULT', json.dumps(res))
         with open(f'{args.cache}/results.jsonl', 'a') as f:
             f.write(json.dumps(res) + '\n')

@@ -107,8 +107,10 @@ def truth_indices(cache, thr, prev=None, chunk_years=10):
     return np.concatenate(out)
 
 
-def emulate_template_major(pool, draws, gT, target_ylen, slopes, thr, log=print, first_year_noprev=True, pr_scale=1.0):
-    """pool: list of (cache, year_index, gforced). draws (Y, M) pool indices.
+def emulate_template_major(pool, draws, gT, target_ylen, slopes, thr, log=print, first_year_noprev=True, pr_scale=1.0,
+                           aT=None, slopes_a=None, t_shrink=1.0):
+    """pool: list of (cache, year_index, gforced[, aerosol]). draws (Y, M) pool indices.
+    Optional second predictor: slopes_a (dict var -> (12, C)) times (aT[t] - aP); t_shrink scales temperature deltas.
     Each template year is loaded once and applied to every (target year, member) that drew it.
     Returns mean indices (Y, 15, C) float32."""
     Y, M = draws.shape
@@ -118,7 +120,8 @@ def emulate_template_major(pool, draws, gT, target_ylen, slopes, thr, log=print,
     used = np.unique(draws)
     t0 = time.time()
     for n, k in enumerate(used):
-        cache, yi, gP = pool[k]
+        cache, yi, gP = pool[k][:3]
+        aP = pool[k][3] if len(pool[k]) > 3 else 0.0
         s = yi * 365
         has_prev = s >= 4
         d = cache.days(s - 4 if has_prev else s, s + 365)
@@ -129,10 +132,15 @@ def emulate_template_major(pool, draws, gT, target_ylen, slopes, thr, log=print,
             L = target_ylen[t]
             dg = np.float32(gT[t] - gP)
             mon = MONTH_OF_DOY[:L]
-            tx = d['tasmax'][off:off + L] + slopes['tasmax'][mon] * dg
-            tn = d['tasmin'][off:off + L] + slopes['tasmin'][mon] * dg
-            tg = d['tas'][off:off + L] + slopes['tas'][mon] * dg
-            pfac = np.exp(slopes['pr'] * (dg * pr_scale)).astype(np.float32)
+            dT = {v: slopes[v] * dg for v in ('tasmax', 'tasmin', 'tas', 'pr')}       # (12, C)
+            if slopes_a is not None:
+                da = np.float32(aT[t] - aP)
+                for v in dT: dT[v] = dT[v] + slopes_a[v] * da
+            ts = np.float32(t_shrink)
+            tx = d['tasmax'][off:off + L] + (ts * dT['tasmax'])[mon]
+            tn = d['tasmin'][off:off + L] + (ts * dT['tasmin'])[mon]
+            tg = d['tas'][off:off + L] + (ts * dT['tas'])[mon]
+            pfac = np.exp(dT['pr'] * np.float32(pr_scale)).astype(np.float32)
             pr = d['pr'][off:off + L] * pfac[mon]
             if has_prev and not (first_year_noprev and t == 0):
                 pp = d['pr'][0:4] * pfac[11]; npv = 4
