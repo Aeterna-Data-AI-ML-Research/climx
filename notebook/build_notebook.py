@@ -12,8 +12,8 @@ sys.path.insert(0, f'{ROOT}/ref')
 import rnNSE  # organisers' metric (MIT): only the AR6 mask RLE is embedded
 
 SRC = f'{ROOT}/src'
-OUT = f'{ROOT}/notebook/climx-native-analog-emulator.ipynb'
-VAL_PATH = f'{ROOT}/notebook/validation.json'
+OUT = os.environ.get('CLIMX_NB_OUT', f'{ROOT}/notebook/climx-native-analog-emulator.ipynb')
+VAL_PATH = os.environ.get('CLIMX_VAL', f'{ROOT}/notebook/validation.json')
 VAL = json.load(open(VAL_PATH)) if os.path.exists(VAL_PATH) else {}
 if not VAL:
     print('WARNING: notebook/validation.json missing -> default settings and a placeholder validation table')
@@ -21,6 +21,8 @@ if not VAL:
 M_DEF = VAL.get('M', 200)
 BW_DEF = VAL.get('bw', 0.5)
 SAME_DEF = VAL.get('same_share', 0.0)
+SHRINK_DEF = VAL.get('t_shrink', 1.0)
+RESID_DEF = VAL.get('resid_win', 0)
 VAL_TABLE = VAL.get('table_md', '_Validation table is filled from `notebook/validation.json` at build time._')
 VAL_PER = VAL.get('per_index_md', '')
 VAL_NOTE = VAL.get('selection_note', '')
@@ -55,7 +57,7 @@ and no external data is used.**
 |---|---|
 | **Inputs** | competition data `climx-main-track` (forcings, lite files for global means, sample submission) + native land-cell caches of the organisers' full-resolution data |
 | **Output** | `/kaggle/working/submission.parquet` (4,755,456 × 16) and `run_info.json` (settings, versions, timings) |
-| **Settings** | M = {M_DEF} members, kernel width = {BW_DEF} K, same-year share = {SAME_DEF}, seed 0, chosen by native leave-one-scenario-out validation only |
+| **Settings** | M = {M_DEF} members, kernel width = {BW_DEF} K, same-year share = {SAME_DEF}, delta shrink = {SHRINK_DEF}, residual window = {RESID_DEF} y, seed 0, chosen by native leave-one-scenario-out validation only |
 | **Runtime** | {RUNTIME} · no GPU · no internet |
 | **License** | Apache 2.0 (code); the AR6 mask is from the organisers' MIT-licensed repository |
 
@@ -91,17 +93,20 @@ indices over many realizations of plausible daily weather at the right warming l
 1. **Forced global temperature.** Greenhouse-gas effective radiative forcing (CO₂, CH₄, N₂O, CFC-11eq, CFC-12) and
    normalised global SO₂ emissions each pass through a fast and a slow exponential response
    ($\tau_f = 8$ y, $\tau_s = 300$ y; aerosol fast response 1 y). A ridge regression maps these four features to annual global-mean `tas`.
-   The timescales were chosen by leave-one-scenario-out error of global temperature.
+   The timescales were chosen by leave-one-scenario-out error of global temperature. This forced curve runs about
+   0.05–0.1 K cold in the early 21st century in all three training SSPs. Optionally, their mean residual
+   (actual minus forced), smoothed with a running window, is added to every SSP forced curve. That is a smoothed
+   fitted parameter, estimated from training scenarios only.
 2. **Weather templates.** Every complete year of real NorESM2-MM daily output (historical 1932–2013 and the training
    SSPs) is a candidate *template*, tagged with its forced global temperature $g_P$. For target year $y$ with forced
    temperature $g_T(y)$, $M$ templates are drawn by stratified sampling with Gaussian weights
    $w \propto \exp\!\big(-\tfrac12 ((g_P - g_T)/b)^2\big)$, where $b$ is the kernel width.
 3. **Pattern-scaled delta.** For each land cell and calendar month, the slopes of monthly-mean `tasmax`, `tasmin`, `tas`
    and of `log pr` against forced global temperature are fitted on the template pool. Each template day $d$ in month $m$ is
-   shifted to the target warming:
+   shifted to the target warming (temperature deltas optionally scaled by a validated shrink factor $s$):
 
 $$
-T'_d = T_d + \beta^{T}_{m}\,(g_T - g_P), \qquad P'_d = P_d \, \exp\!\big(\beta^{P}_{m}\,(g_T - g_P)\big)
+T'_d = T_d + s\,\beta^{T}_{m}\,(g_T - g_P), \qquad P'_d = P_d \, \exp\!\big(\beta^{P}_{m}\,(g_T - g_P)\big)
 $$
 
 4. **Indices and aggregation.** The 15 indices are computed for every realization from its daily fields, with
@@ -183,6 +188,8 @@ M = {M_DEF}              # realizations (members) per target year
 BW = {BW_DEF}            # Gaussian kernel width on forced global temperature [K]
 SAME_SHARE = {SAME_DEF}  # share of same-calendar-year SSP templates in 2015 (decays with tau=3 y, used up to 2022)
 SAME_TAU, SAME_MAX = 3.0, 2022
+T_SHRINK = {SHRINK_DEF}   # scale of the temperature deltas
+RESID_WIN = {RESID_DEF}   # >0: running window [y] of the training-SSP forced-model residual added to SSP forced curves
 SEED = 0
 
 # ---------------------------------------------------------------- paths
@@ -293,6 +300,12 @@ feats = {s: forcing_features(F['hist'], F[s]) for s in SSPS + ['ssp245']}
 model = fit_gmst([feats['ssp126'][:165]] + [feats[s][165:] for s in SSPS], [G['hist']] + [G[s] for s in SSPS])
 g_hist = model(feats['ssp126'][:165]); g_tr = {s: model(feats[s][165:]) for s in SSPS}
 gT = model(feats['ssp245'][165:])
+if RESID_WIN > 0:   # common residual of the forced model in the training SSPs (same code as src/run_pipeline.py)
+    r = np.mean([G[s] - g_tr[s] for s in SSPS], axis=0)
+    k = np.ones(RESID_WIN) / RESID_WIN
+    rs = np.convolve(np.pad(r, RESID_WIN // 2, mode='edge'), k, mode='same')[RESID_WIN // 2: RESID_WIN // 2 + len(r)]
+    gT = gT + rs; g_tr = {s: g_tr[s] + rs for s in SSPS}
+    print('residual correction: 2015-34 %+.3f K, 2081-2100 %+.3f K' % (rs[:20].mean(), rs[-20:].mean()))
 TIMINGS['gmst_s'] = round(time.time() - t)
 print('forced GMST SSP2-4.5: 2015 %.2f K | 2050 %.2f K | 2100 %.2f K' % (gT[0], gT[35], gT[-1]))
 for s in SSPS:
@@ -401,7 +414,7 @@ This is the longest step.
 code("""
 t = time.time()
 TARGET_YLEN = [365] * 85 + [364]          # noleap calendar; the 2100 file ends on day 364
-pred = emulate_template_major(pool, draws, gT, TARGET_YLEN, slopes, thr, log=log)   # logs every 20 templates
+pred = emulate_template_major(pool, draws, gT, TARGET_YLEN, slopes, thr, log=log, t_shrink=T_SHRINK)   # logs every 20 templates
 TIMINGS['emulation_s'] = round(time.time() - t)
 log('emulated indices', pred.shape, f'in {TIMINGS["emulation_s"]} s')
 assert np.isfinite(pred).all(), 'non-finite index values'
@@ -472,7 +485,8 @@ run can be audited and reproduced.
 """)
 code("""
 TIMINGS['total_s'] = round(time.time() - T0)
-info = dict(settings=dict(M=M, bw=BW, same_share=SAME_SHARE, same_tau=SAME_TAU, same_max=SAME_MAX, seed=SEED, smoke=SMOKE),
+info = dict(settings=dict(M=M, bw=BW, same_share=SAME_SHARE, same_tau=SAME_TAU, same_max=SAME_MAX, t_shrink=T_SHRINK, resid_win=RESID_WIN,
+                          seed=SEED, smoke=SMOKE),
             pool_templates=len(pool), distinct_drawn=int(len(np.unique(draws))), land_cells=int(len(LAND)),
             gmst_ssp245=dict(y2015=float(gT[0]), y2050=float(gT[35]), y2100=float(gT[-1])),
             inputs=dict(lite=LITE, sample=SAMPLE, full=FULL, cache=CACHE),
@@ -515,4 +529,4 @@ nb_ = dict(cells=cells,
                          language_info=dict(name='python', version='3.11')),
            nbformat=4, nbformat_minor=5)
 json.dump(nb_, open(OUT, 'w'), indent=1)
-print('wrote', OUT, len(cells), 'cells', '| M', M_DEF, 'bw', BW_DEF, 'same_share', SAME_DEF)
+print('wrote', OUT, len(cells), 'cells', '| M', M_DEF, 'bw', BW_DEF, 'same_share', SAME_DEF, 't_shrink', SHRINK_DEF, 'resid_win', RESID_DEF)

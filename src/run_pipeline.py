@@ -62,6 +62,11 @@ def main():
     ap.add_argument('--patterns', default='g')               # g: slopes on forced GMST; ga: GMST + aerosol (SO2 response)
     ap.add_argument('--bw_a', type=float, default=0.0)       # >0: template kernel also on aerosol state
     ap.add_argument('--t_shrink', type=float, default=1.0)   # scale of the temperature deltas
+    ap.add_argument('--gp_actual', type=float, default=0.0)  # template label = (1-a)*forced + a*actual annual GMST
+    ap.add_argument('--hist_min', type=int, default=1932)    # first historical year allowed in the template pool
+    ap.add_argument('--drop_volc', action='store_true')      # drop post-eruption years (Agung, El Chichon, Pinatubo)
+    ap.add_argument('--resid_win', type=int, default=0)      # >0: add the training SSPs' mean (actual - forced) GMST,
+                                                             #     smoothed with this running window [y], to all SSP forced curves
     args = ap.parse_args()
 
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'ref'))
@@ -108,6 +113,13 @@ def main():
     g_hist = model(feats[train[0]][:165])  # 1850-2014
     gT = model(feats[target][165:])
     g_tr = {s: model(feats[s][165:]) for s in train}
+    if args.resid_win > 0:      # common early-century residual of the forced model, from training SSPs only
+        r = np.mean([G[s] - g_tr[s] for s in train], axis=0)
+        k = np.ones(args.resid_win) / args.resid_win
+        rs = np.convolve(np.pad(r, args.resid_win // 2, mode='edge'), k, mode='same')[args.resid_win // 2: args.resid_win // 2 + len(r)]
+        gT = gT + rs
+        g_tr = {s: g_tr[s] + rs for s in train}
+        log(f'forced-model residual correction: 2015-34 mean {rs[:20].mean():+.3f} K, 2081-2100 {rs[-20:].mean():+.3f} K')
     AER = 2                                        # forcing_features column: fast SO2 response (normalised)
     a_hist = feats[train[0]][:165, AER]; aT = feats[target][165:, AER]; a_tr = {s: feats[s][165:, AER] for s in train}
     if target in G:
@@ -118,16 +130,21 @@ def main():
     # 4. pool + patterns
     pool, pg, pmm = [], [], {v: [] for v in fr.VARS}
     hc = caches['hist']
+    VOLC = {1963, 1964, 1965, 1982, 1983, 1984, 1991, 1992, 1993}
     for yi in range(len(hc.ylen)):
+        yr = HIST0 + yi
+        if yr < args.hist_min or (args.drop_volc and yr in VOLC):
+            continue
         if hc.ylen[yi] == 365:
-            gp = g_hist[HIST0 - 1850 + yi]
+            gp = (1 - args.gp_actual) * g_hist[HIST0 - 1850 + yi] + args.gp_actual * G['hist'][HIST0 - 1850 + yi]
             pool.append((hc, yi, gp, 'hist', HIST0 + yi, a_hist[HIST0 - 1850 + yi])); pg.append(gp)
             for v in fr.VARS: pmm[v].append(hc.mm[v][yi])
     for s in train:
         c = caches[s]
         for yi in range(len(c.ylen)):
             if c.ylen[yi] == 365:
-                pool.append((c, yi, g_tr[s][yi], s, 2015 + yi, a_tr[s][yi])); pg.append(g_tr[s][yi])
+                gp = (1 - args.gp_actual) * g_tr[s][yi] + args.gp_actual * G[s][yi]
+                pool.append((c, yi, gp, s, 2015 + yi, a_tr[s][yi])); pg.append(gp)
                 for v in fr.VARS: pmm[v].append(c.mm[v][yi])
     pg = np.array(pg)
     pa = np.array([p[5] for p in pool])
@@ -159,7 +176,7 @@ def main():
     if args.mode == 'validate':
         tr_ind = fr.truth_indices(caches[target], thr)
         s, per = cc.score_all(to_grid(tr_ind), to_grid(pred), mask2d, lats)
-        res = dict(target=target, score=s, per={k: round(v, 4) for k, v in zip(cc.IDX, per)}, **{k: v for k, v in vars(args).items() if k in ('M', 'bw', 'same_share', 'same_tau', 'same_max', 'grid', 'pr_scale', 'oracle_gmst', 'patterns', 'bw_a', 't_shrink')})
+        res = dict(target=target, score=s, per={k: round(v, 4) for k, v in zip(cc.IDX, per)}, **{k: v for k, v in vars(args).items() if k in ('M', 'bw', 'same_share', 'same_tau', 'same_max', 'grid', 'pr_scale', 'oracle_gmst', 'patterns', 'bw_a', 't_shrink', 'gp_actual', 'hist_min', 'drop_volc', 'resid_win')})
         log('RESULT', json.dumps(res))
         with open(f'{args.cache}/results.jsonl', 'a') as f:
             f.write(json.dumps(res) + '\n')
