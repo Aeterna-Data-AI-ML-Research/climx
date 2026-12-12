@@ -1,0 +1,22 @@
+{
+  "id": "moranzavdi/climx-cli07-native-analog-emulator",
+  "title": "ClimX CLI07 Native Analog Emulator",
+  "code_file": "climx-cli07.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": false,
+  "enable_tpu": false,
+  "enable_internet": false,
+  "dataset_sources": [],
+  "competition_sources": [
+    "climx-main-track"
+  ],
+  "kernel_sources": [
+    "moranzavdi/climx-cache-hist",
+    "moranzavdi/climx-cache-ssp126",
+    "moranzavdi/climx-cache-ssp370",
+    "moranzavdi/climx-cache-ssp585"
+  ],
+  "model_sources": []
+}

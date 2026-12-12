@@ -118,18 +118,33 @@ class Pool:
 
 
 def template_draws(pool, gT, years, M, bw, rng, same_year_share=None, same_year_max=0, aT=None, bw_a=0.0,
-                   rT=None, bw_r=0.0):
+                   rT=None, bw_r=0.0, tilt=0, stats=None, tilt_lam=20.0, kernel='gauss', hist_w=1.0):
     """Returns (Y, M) indices into pool.items. Stratified sampling from kernel weights.
     same_year_share: function(year)->share of M drawn from same calendar year SSP templates."""
     gP = pool.g; pyr = pool.year; pss = pool.is_ssp
     out = np.empty((len(years), M), np.int64)
     for t, (y, g) in enumerate(zip(years, gT)):
-        w = np.exp(-0.5 * ((gP - g) / bw) ** 2)
+        z = (gP - g) / bw
+        if kernel == 'epan': w = np.maximum(1.0 - z ** 2 / 5.0, 0.0)          # same variance as the Gaussian
+        elif kernel == 'laplace': w = np.exp(-np.sqrt(2.0) * np.abs(z))     # same variance as the Gaussian
+        else: w = np.exp(-0.5 * z ** 2)
+        if hist_w != 1.0: w = w * np.where(pss, 1.0, hist_w)
         if bw_a > 0 and aT is not None:                  # also match the aerosol state of the template
             w = w * np.exp(-0.5 * ((pool.a - aT[t]) / bw_a) ** 2)
         if bw_r > 0 and rT is not None:                  # also match the forced warming rate [K/decade]
             w = w * np.exp(-0.5 * ((pool.r - rT[t]) / bw_r) ** 2)
         w /= w.sum()
+        if tilt:                                         # exponential tilting: weighted mean label == target
+            D = [gP - g] + ([pool.r - rT[t]] if tilt == 2 and rT is not None else [])
+            D = np.stack(D, 1); lam = np.zeros(D.shape[1]); w0 = w
+            for _ in range(30):
+                e = D @ lam; w = w0 * np.exp(e - e.max()); w /= w.sum()
+                m = w @ D
+                if np.abs(m).max() < 1e-5: break
+                C = (D * w[:, None]).T @ D - np.outer(m, m) + 1e-6 * np.eye(len(m))
+                lam = np.clip(lam - np.linalg.solve(C, m), -tilt_lam, tilt_lam)
+        if stats is not None:
+            stats.append((y, g, float(w @ (gP - g)), float(1.0 / (w ** 2).sum())))
         k_same = 0
         if same_year_share is not None and y <= same_year_max:
             cand = np.where(pss & (pyr == y))[0]

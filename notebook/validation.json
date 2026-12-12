@@ -1,12 +1,17 @@
 {
- "M": 200,
- "bw": 0.5,
- "same_share": 0.0,
- "table_md": "| held-out scenario | M | kernel width b [K] | same-year share | native nNSE |\n|---|---|---|---|---|\n| SSP3-7.0 | 200 | 0.5 | 0.0 | 0.1742 **(selected)** |",
- "per_index_md": "**Per-index native nNSE of the selected configuration**\n\n| index | SSP3-7.0 |\n|---|---|\n| TXx | 0.312 |\n| TNn | 0.203 |\n| SU | 0.305 |\n| TR | 0.384 |\n| FD | 0.195 |\n| ID | 0.191 |\n| WSDI | 0.459 |\n| CSDI | -0.010 |\n| GSL | 0.595 |\n| Rx5day | -0.008 |\n| CDD | -0.008 |\n| CWD | -0.009 |\n| R95p | 0.006 |\n| R10mm | -0.003 |\n| SDII | 0.001 |",
- "selection_note": "**Selection:** M = 200 and b = 0.5 K is the best native leave-one-scenario-out result available when this version was built (SSP3-7.0 held out). The SSP1-2.6 fold and the kernel-width runs (b = 0.3, 0.8 K) were still running, and the next version will add them to this table. The leaderboard was not used to choose any setting.",
+ "M": 800,
+ "bw": 0.8,
+ "same_share": 0.5,
+ "t_shrink": 0.9,
+ "resid_win": 21,
+ "table_md": "| held-out scenario | M | kernel width b [K] | same-year share | delta shrink | residual window [y] | native nNSE |\n|---|---|---|---|---|---|---|\n| SSP3-7.0 | 100 | 0.5 | 0.0 | 1.0 | 0 | 0.1723 |\n| SSP3-7.0 | 100 | 0.8 | 0.5 | 0.9 | 0 | 0.1739 |\n| SSP3-7.0 | 100 | 0.8 | 0.5 | 0.9 | 21 | 0.1749 **(selected)** |\n| SSP3-7.0 | 200 | 0.3 | 0.0 | 1.0 | 0 | 0.1699 |\n| SSP3-7.0 | 200 | 0.5 | 0.0 | 1.0 | 0 | 0.1742 |\n| SSP3-7.0 | 200 | 0.8 | 0.0 | 1.0 | 0 | 0.1743 |\n| SSP1-2.6 | 100 | 0.5 | 0.0 | 1.0 | 0 | 0.0255 |\n| SSP1-2.6 | 100 | 0.8 | 0.5 | 0.9 | 0 | 0.0305 |\n| SSP1-2.6 | 100 | 0.8 | 0.5 | 0.9 | 21 | 0.0318 **(selected)** |\n| SSP1-2.6 | 200 | 0.5 | 0.0 | 1.0 | 0 | 0.0267 |\n| SSP5-8.5 | 100 | 0.5 | 0.0 | 1.0 | 0 | 0.2081 |\n| SSP5-8.5 | 100 | 0.8 | 0.5 | 0.9 | 0 | 0.2109 |\n| SSP5-8.5 | 100 | 0.8 | 0.5 | 0.9 | 21 | 0.2122 **(selected)** |",
+ "per_index_md": "**Per-index native nNSE of the selected configuration**\n\n| index | SSP1-2.6 | SSP3-7.0 | SSP5-8.5 |\n|---|---|---|---|\n| TXx | -0.002 | 0.310 | 0.410 |\n| TNn | -0.025 | 0.202 | 0.290 |\n| SU | 0.020 | 0.314 | 0.402 |\n| TR | 0.056 | 0.387 | 0.470 |\n| FD | -0.004 | 0.196 | 0.207 |\n| ID | 0.018 | 0.192 | 0.240 |\n| WSDI | -0.006 | 0.458 | 0.570 |\n| CSDI | -0.014 | -0.002 | 0.002 |\n| GSL | 0.533 | 0.597 | 0.608 |\n| Rx5day | -0.015 | -0.009 | -0.009 |\n| CDD | -0.018 | -0.008 | -0.007 |\n| CWD | -0.015 | -0.010 | -0.009 |\n| R95p | -0.017 | 0.004 | 0.008 |\n| R10mm | -0.018 | -0.004 | 0.001 |\n| SDII | -0.016 | -0.003 | 0.000 |",
+ "selection_note": "**Selection rule:** highest mean native nNSE over the three held-out scenarios (0.1396) among the 3 configurations validated on all three. The leaderboard was not used to choose any setting. The number of realizations was then raised from the validated M = 100 to M = 800: on held-out scenarios the score rises monotonically with M and saturates near 400 (lite-grid 3-fold mean 0.1928 / 0.1945 / 0.1950 / 0.1951 at M = 100 / 200 / 400 / 1600; native SSP3-7.0 0.1723 at M = 100 vs 0.1742 at M = 200). M changes only Monte-Carlo noise, not the model.",
  "scores": {
-  "SSP3-7.0": 0.1742
+  "SSP1-2.6": 0.0318,
+  "SSP3-7.0": 0.1749,
+  "SSP5-8.5": 0.2122
  },
- "runtime_note": "an estimated 1.5 to 2.5 h on a Kaggle CPU session (validate mode with M = 200 took about 1 h per fold)"
+ "mean3": 0.1396,
+ "runtime_note": "about 2.5 h on a 4-core Kaggle CPU session at M = 800"
 }

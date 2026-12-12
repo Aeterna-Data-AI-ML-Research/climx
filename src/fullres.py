@@ -88,6 +88,30 @@ class Cache:
         return x.astype(np.float32) if v == 'pr' else dec_t(x)
 
 
+_MSTART = np.concatenate([[0], np.cumsum([31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30])])
+
+
+def month_mean(x):
+    """(365, C) daily -> (12, C) monthly means"""
+    return np.add.reduceat(x, _MSTART, axis=0) / np.diff(np.append(_MSTART, 365))[:, None]
+
+
+def monthly_sd(cache, path=None):
+    """Within-month SD of daily tasmax/tasmin/tas per year, month and cell: dict var -> (Y, 12, C) float32 (NaN for short years)."""
+    if path and os.path.exists(path):
+        return dict(np.load(path))
+    Y = len(cache.ylen); C = cache.a['tas'].shape[1]
+    out = {v: np.full((Y, 12, C), np.nan, np.float32) for v in ('tasmax', 'tasmin', 'tas')}
+    for yi in range(Y):
+        if cache.ylen[yi] != 365: continue
+        d = cache.days(yi * 365, yi * 365 + 365)
+        for v in out:
+            x = d[v]; m = month_mean(x)
+            out[v][yi] = np.sqrt(np.maximum(month_mean((x - m[MONTH_OF_DOY]) ** 2), 1e-6))
+    if path: np.savez(path, **out)
+    return out
+
+
 def thresholds(hist_cache, first_year, base=(1961, 1990)):
     s = (base[0] - first_year) * 365; e = (base[1] - first_year + 1) * 365
     doy = np.tile(np.arange(365), base[1] - base[0] + 1)
@@ -107,8 +131,22 @@ def truth_indices(cache, thr, prev=None, chunk_years=10):
     return np.concatenate(out)
 
 
+_MID = np.array([15.5, 45, 74.5, 105, 135.5, 166, 196.5, 227.5, 258, 288.5, 319, 349.5])
+
+
+def to_daily(m):
+    """(12, C) monthly values at mid-month -> (365, C) by periodic linear interpolation."""
+    d = np.arange(365) + 0.5
+    x = np.concatenate([[_MID[-1] - 365], _MID, [_MID[0] + 365]])
+    y = np.concatenate([m[-1:], m, m[:1]])
+    i = np.clip(np.searchsorted(x, d) - 1, 0, 12)
+    f = ((d - x[i]) / (x[i + 1] - x[i])).astype(np.float32)[:, None]
+    return (y[i] * (1 - f) + y[i + 1] * f).astype(np.float32)
+
+
 def emulate_template_major(pool, draws, gT, target_ylen, slopes, thr, log=print, first_year_noprev=True, pr_scale=1.0,
-                           aT=None, slopes_a=None, t_shrink=1.0, center=0.0, pr_center=0.0, anom=None, shrink_v=None, tadd=None):
+                           aT=None, slopes_a=None, t_shrink=1.0, center=0.0, pr_center=0.0, anom=None, shrink_v=None, tadd=None, slopes_q=None, gbar=0.0, daily=False,
+                           slopes_sd=None, vscale=0.0):
     """pool: list of (cache, year_index, gforced[, aerosol]). draws (Y, M) pool indices.
     Optional second predictor: slopes_a (dict var -> (12, C)) times (aT[t] - aP); t_shrink scales temperature deltas.
     centering: anom(k) -> dict var -> (12, C) monthly-mean anomaly of template k vs its forced expectation (pr in log);
@@ -128,6 +166,8 @@ def emulate_template_major(pool, draws, gT, target_ylen, slopes, thr, log=print,
         has_prev = s >= 4
         d = cache.days(s - 4 if has_prev else s, s + 365)
         off = 4 if has_prev else 0
+        if vscale > 0:      # template monthly means of the year itself (variance scaling acts on anomalies about them)
+            tmm = {v: month_mean(d[v][off:off + 365]) for v in ('tasmax', 'tasmin', 'tas')}
         cen = None
         if anom is not None and (center > 0 or pr_center > 0):
             an = anom(k)
@@ -140,6 +180,12 @@ def emulate_template_major(pool, draws, gT, target_ylen, slopes, thr, log=print,
             dg = np.float32(gT[t] - gP)
             mon = MONTH_OF_DOY[:L]
             dT = {v: slopes[v] * dg for v in ('tasmax', 'tasmin', 'tas', 'pr')}       # (12, C)
+            if slopes_q is not None:                # quadratic pattern: f(gT) - f(gP) = (b + c (gT' + gP')) dg
+                q = np.float32(gT[t] + gP - 2 * gbar) * dg
+                dT = {v: dT[v] + slopes_q[v] * q for v in dT}
+            if daily:                               # monthly deltas linearly interpolated to days (no month-edge jumps)
+                dT = {v: to_daily(dT[v]) for v in dT}
+                mon = np.arange(L)
             if slopes_a is not None:
                 da = np.float32(aT[t] - aP)
                 for v in dT: dT[v] = dT[v] + slopes_a[v] * da
@@ -150,6 +196,13 @@ def emulate_template_major(pool, draws, gT, target_ylen, slopes, thr, log=print,
             tx = d['tasmax'][off:off + L] + (ts * np.float32(sv.get('tasmax', 1.0)) * dT['tasmax'])[mon]
             tn = d['tasmin'][off:off + L] + (ts * np.float32(sv.get('tasmin', 1.0)) * dT['tasmin'])[mon]
             tg = d['tas'][off:off + L] + (ts * np.float32(sv.get('tas', 1.0)) * dT['tas'])[mon]
+            if vscale > 0:      # scale daily anomalies about the template's monthly mean by exp(beta_sd * dg)
+                m12 = MONTH_OF_DOY[:L]
+                fx, fn, fg = (np.exp(np.float32(vscale) * slopes_sd[v] * dg).astype(np.float32)[m12] - 1 for v in ('tasmax', 'tasmin', 'tas'))
+                tx = tx + (d['tasmax'][off:off + L] - tmm['tasmax'][m12]) * fx
+                tn = tn + (d['tasmin'][off:off + L] - tmm['tasmin'][m12]) * fn
+                tg = tg + (d['tas'][off:off + L] - tmm['tas'][m12]) * fg
+                tx = np.maximum(tx, tg); tn = np.minimum(tn, tg)
             if tadd is not None and t in tadd:      # shared early-years anomaly (monthly, per cell) added to all members
                 ad = tadd[t]
                 tx = tx + ad['tasmax'][mon]; tn = tn + ad['tasmin'][mon]; tg = tg + ad['tas'][mon]
@@ -158,7 +211,7 @@ def emulate_template_major(pool, draws, gT, target_ylen, slopes, thr, log=print,
                 pfac = pfac * np.exp(tadd[t]['pr']).astype(np.float32)
             pr = d['pr'][off:off + L] * pfac[mon]
             if has_prev and not (first_year_noprev and t == 0):
-                pp = d['pr'][0:4] * pfac[11]; npv = 4
+                pp = d['pr'][0:4] * pfac[-1]; npv = 4
             else:
                 pp = np.zeros((4, C), np.float32); npv = 0
             cc.indices_year(tx, tn, tg, pr, np.ascontiguousarray(pp, np.float32), npv, 0,

@@ -23,6 +23,8 @@ BW_DEF = VAL.get('bw', 0.5)
 SAME_DEF = VAL.get('same_share', 0.0)
 SHRINK_DEF = VAL.get('t_shrink', 1.0)
 RESID_DEF = VAL.get('resid_win', 0)
+TILT_DEF = VAL.get('tilt', 0)
+TILT_LAM_DEF = VAL.get('tilt_lam', 20.0)
 VAL_TABLE = VAL.get('table_md', '_Validation table is filled from `notebook/validation.json` at build time._')
 VAL_PER = VAL.get('per_index_md', '')
 VAL_NOTE = VAL.get('selection_note', '')
@@ -57,7 +59,7 @@ and no external data is used.**
 |---|---|
 | **Inputs** | competition data `climx-main-track` (forcings, lite files for global means, sample submission) + native land-cell caches of the organisers' full-resolution data |
 | **Output** | `/kaggle/working/submission.parquet` (4,755,456 × 16) and `run_info.json` (settings, versions, timings) |
-| **Settings** | M = {M_DEF} members, kernel width = {BW_DEF} K, same-year share = {SAME_DEF}, delta shrink = {SHRINK_DEF}, residual window = {RESID_DEF} y, seed 0, chosen by native leave-one-scenario-out validation only |
+| **Settings** | M = {M_DEF} members, kernel width = {BW_DEF} K, same-year share = {SAME_DEF}, delta shrink = {SHRINK_DEF}, residual window = {RESID_DEF} y, mean-matching tilt = {TILT_DEF} (cap {TILT_LAM_DEF} /K), seed 0, chosen by native leave-one-scenario-out validation only |
 | **Runtime** | {RUNTIME} · no GPU · no internet |
 | **License** | Apache 2.0 (code); the AR6 mask is from the organisers' MIT-licensed repository |
 
@@ -101,6 +103,11 @@ indices over many realizations of plausible daily weather at the right warming l
    SSPs) is a candidate *template*, tagged with its forced global temperature $g_P$. For target year $y$ with forced
    temperature $g_T(y)$, $M$ templates are drawn by stratified sampling with Gaussian weights
    $w \propto \exp\!\big(-\tfrac12 ((g_P - g_T)/b)^2\big)$, where $b$ is the kernel width.
+   The template pool is denser at cooler temperatures (historical years, the SSP1-2.6 plateau), so these weights
+   alone would pick templates that are colder than the target on average (about 0.45 K by 2100 for SSP2-4.5 at
+   $b = 0.8$ K). With the optional *mean-matching tilt*, the weights are multiplied by $\exp(\lambda (g_P - g_T))$, with
+   $\lambda$ solved each year so that $\sum w\, g_P = g_T$ and capped at $|\lambda| \le \lambda_{\max}$. This removes the
+   bias and allows a wider kernel.
 3. **Pattern-scaled delta.** For each land cell and calendar month, the slopes of monthly-mean `tasmax`, `tasmin`, `tas`
    and of `log pr` against forced global temperature are fitted on the template pool. Each template day $d$ in month $m$ is
    shifted to the target warming (temperature deltas optionally scaled by a validated shrink factor $s$):
@@ -189,6 +196,8 @@ BW = {BW_DEF}            # Gaussian kernel width on forced global temperature [K
 SAME_SHARE = {SAME_DEF}  # share of same-calendar-year SSP templates in 2015 (decays with tau=3 y, used up to 2022)
 SAME_TAU, SAME_MAX = 3.0, 2022
 T_SHRINK = {SHRINK_DEF}   # scale of the temperature deltas
+TILT = {TILT_DEF}          # 1: exponentially tilt kernel weights so the mean template GMST equals the target
+TILT_LAM = {TILT_LAM_DEF}   # cap on the tilt multiplier [1/K]
 RESID_WIN = {RESID_DEF}   # >0: running window [y] of the training-SSP forced-model residual added to SSP forced curves
 SEED = 0
 
@@ -392,7 +401,7 @@ class PoolView:            # the attributes template_draws needs
 
 YEARS = np.arange(2015, 2101)
 share = (lambda y: SAME_SHARE * np.exp(-(y - 2015) / SAME_TAU)) if SAME_SHARE > 0 else None
-draws = template_draws(PoolView, gT, YEARS, M, BW, np.random.default_rng(SEED), share, SAME_MAX)
+draws = template_draws(PoolView, gT, YEARS, M, BW, np.random.default_rng(SEED), share, SAME_MAX, tilt=TILT, tilt_lam=TILT_LAM)
 print(f'pool {len(pool)} templates (forced GMST {pg.min():.2f}..{pg.max():.2f} K) | {len(np.unique(draws))} distinct templates drawn | M={M}')
 assert gT.max() <= pg.max() + 2 * BW and gT.min() >= pg.min() - 2 * BW, 'target outside template range'
 """)
@@ -485,7 +494,7 @@ run can be audited and reproduced.
 """)
 code("""
 TIMINGS['total_s'] = round(time.time() - T0)
-info = dict(settings=dict(M=M, bw=BW, same_share=SAME_SHARE, same_tau=SAME_TAU, same_max=SAME_MAX, t_shrink=T_SHRINK, resid_win=RESID_WIN,
+info = dict(settings=dict(M=M, bw=BW, same_share=SAME_SHARE, same_tau=SAME_TAU, same_max=SAME_MAX, t_shrink=T_SHRINK, resid_win=RESID_WIN, tilt=TILT, tilt_lam=TILT_LAM,
                           seed=SEED, smoke=SMOKE),
             pool_templates=len(pool), distinct_drawn=int(len(np.unique(draws))), land_cells=int(len(LAND)),
             gmst_ssp245=dict(y2015=float(gT[0]), y2050=float(gT[35]), y2100=float(gT[-1])),
@@ -529,4 +538,4 @@ nb_ = dict(cells=cells,
                          language_info=dict(name='python', version='3.11')),
            nbformat=4, nbformat_minor=5)
 json.dump(nb_, open(OUT, 'w'), indent=1)
-print('wrote', OUT, len(cells), 'cells', '| M', M_DEF, 'bw', BW_DEF, 'same_share', SAME_DEF, 't_shrink', SHRINK_DEF, 'resid_win', RESID_DEF)
+print('wrote', OUT, len(cells), 'cells', '| M', M_DEF, 'bw', BW_DEF, 'same_share', SAME_DEF, 't_shrink', SHRINK_DEF, 'resid_win', RESID_DEF, 'tilt', TILT_DEF, 'tilt_lam', TILT_LAM_DEF)

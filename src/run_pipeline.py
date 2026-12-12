@@ -74,6 +74,17 @@ def main():
     ap.add_argument('--pr_gen', action='store_true')         # separate precipitation generator (own draws) for pr indices
     ap.add_argument('--pr_bw', type=float, default=0.0)      # its kernel width [K] (0: same as --bw)
     ap.add_argument('--pr_same', type=float, default=0.0)    # its same-year share (default none)
+    ap.add_argument('--cresid_win', type=int, default=0)     # >0: per-cell low-frequency residual correction (training-SSP mean,
+    ap.add_argument('--cresid', type=float, default=1.0)     #   monthly per cell, running mean over this many years) x this
+    ap.add_argument('--cresid_pr', type=float, default=0.0)  #   same for log precipitation
+    ap.add_argument('--stats_only', action='store_true')     # diagnostic: print kernel bias per year and exit
+    ap.add_argument('--tilt_lam', type=float, default=20.0)  # cap on |tilt multiplier| [1/K]
+    ap.add_argument('--kernel', default='gauss')             # gauss | epan | laplace (same variance)
+    ap.add_argument('--hist_w', type=float, default=1.0)     # kernel weight multiplier for historical templates
+    ap.add_argument('--quad', action='store_true')           # quadratic pattern scaling in forced GMST
+    ap.add_argument('--daily', action='store_true')          # deltas interpolated from monthly to daily
+    ap.add_argument('--vscale', type=float, default=0.0)     # >0: scale daily temperature anomalies by exp(vscale*beta_sd*dg)
+    ap.add_argument('--tilt', type=int, default=0)           # 1: tilt kernel weights so mean template GMST == target; 2: also rate
     ap.add_argument('--bw_r', type=float, default=0.0)       # >0: kernel width on forced warming rate [K/decade]
     ap.add_argument('--center', type=float, default=0.0)     # remove this fraction of each template's monthly temperature anomaly
     ap.add_argument('--pr_center', type=float, default=0.0)  # same for log monthly precipitation
@@ -171,6 +182,18 @@ def main():
     else:
         slopes = em.fit_patterns({v: np.stack(pmm[v]) for v in fr.VARS}, pg)
         slopes = {v: np.ascontiguousarray(slopes[v], np.float32) for v in slopes}
+    slopes_q = None
+    slopes_sd = None
+    if args.vscale > 0:
+        SD = {t_: fr.monthly_sd(caches[t_], f'{args.cache}/{t_}_sd.npz') for t_ in ['hist'] + train}
+        psd = {v + '_sd': np.stack([SD[p[3]][v][p[1]] for p in pool]) for v in ('tasmax', 'tasmin', 'tas')}
+        ssd = em.fit_patterns(psd, pg)
+        slopes_sd = {v: np.ascontiguousarray(ssd[v + '_sd'], np.float32) for v in ('tasmax', 'tasmin', 'tas')}
+        log(f"vscale: mean |beta_sd| tasmax {np.abs(slopes_sd['tasmax']).mean():.3f} tasmin {np.abs(slopes_sd['tasmin']).mean():.3f} /K")
+    if args.quad:
+        gc = pg - pg.mean()
+        sl = em.fit_patterns_multi({v: np.stack(pmm[v]) for v in fr.VARS}, np.column_stack([gc, gc ** 2]))
+        slopes = {v: np.ascontiguousarray(sl[v][0]) for v in sl}; slopes_q = {v: np.ascontiguousarray(sl[v][1]) for v in sl}
     anom = None
     if args.center > 0 or args.pr_center > 0:       # template monthly-mean anomaly vs pooled forced expectation
         PM = {v: np.stack(pmm[v]).astype(np.float32) for v in fr.VARS}
@@ -196,6 +219,26 @@ def main():
             tadd[t] = {v: (args.inject * w * an[v]).astype(np.float32) for v in ('tasmax', 'tasmin', 'tas')}
             if args.inject_pr > 0: tadd[t]['pr'] = (args.inject_pr * w * an['pr']).astype(np.float32)
         log(f"inject: 2015 mean |tas anomaly| {np.abs(tadd[0]['tas']).mean():.3f} K")
+    if args.cresid_win > 0:
+        assert tadd is None
+        gbar = pg.mean(); tadd = {}; W = args.cresid_win
+        mu = {v: np.stack(pmm[v]).astype(np.float64) for v in fr.VARS}
+        mu['pr'] = np.log(mu['pr'] + 0.01); mu = {v: mu[v].mean(0) for v in fr.VARS}
+        R = {}
+        for v in fr.VARS:
+            a = []
+            for s_ in train:
+                x = caches[s_].mm[v][:86].astype(np.float64)
+                if v == 'pr': x = np.log(x + 0.01)
+                a.append(x - mu[v][None] - slopes[v][None] * (g_tr[s_][:86] - gbar)[:, None, None])
+            a = np.mean(a, 0)                                   # (86, 12, C)
+            ap_ = np.concatenate([np.repeat(a[:1], W // 2, 0), a, np.repeat(a[-1:], W // 2, 0)])
+            cs = np.cumsum(np.concatenate([np.zeros((1,) + a.shape[1:]), ap_]), 0)
+            R[v] = (cs[W:] - cs[:-W])[:86] / W
+        for t in range(86):
+            tadd[t] = {v: (args.cresid * R[v][t]).astype(np.float32) for v in ('tasmax', 'tasmin', 'tas')}
+            if args.cresid_pr > 0: tadd[t]['pr'] = (args.cresid_pr * R['pr'][t]).astype(np.float32)
+        log(f"cresid: mean |tas| {np.abs(R['tas']).mean():.3f} K (2015 {np.abs(R['tas'][0]).mean():.3f}, 2090 {np.abs(R['tas'][75]).mean():.3f})")
 
     # 5. draws
     class P: pass
@@ -203,18 +246,27 @@ def main():
     rng = np.random.default_rng(args.seed)
     share = (lambda y: args.same_share * np.exp(-(y - 2015) / args.same_tau)) if args.same_share > 0 else None
     years = np.arange(2015, 2101)
-    draws = em.template_draws(P, gT, years, args.M, args.bw, rng, share, args.same_max, aT=aT, bw_a=args.bw_a, rT=rT, bw_r=args.bw_r)
+    STATS = []
+    draws = em.template_draws(P, gT, years, args.M, args.bw, rng, share, args.same_max, aT=aT, bw_a=args.bw_a, rT=rT, bw_r=args.bw_r, tilt=args.tilt, stats=STATS, tilt_lam=args.tilt_lam, kernel=args.kernel, hist_w=args.hist_w)
     tylen = [365] * 85 + [364]
+    st = np.array([x[2:] for x in STATS])
+    if args.stats_only:
+        for y_, g_, b_, e_ in STATS[::5]: print(f'{y_} gT {g_:.2f} bias {b_:+.3f} ESS {e_:.0f}')
+        print('distinct templates', len(np.unique(draws)), 'distinct (year, template) pairs', sum(len(np.unique(r)) for r in draws))
+        raise SystemExit
+    log(f'kernel: mean |E_w[gP]-gT| {np.abs(st[:, 0]).mean():.3f} K, max {np.abs(st[:, 0]).max():.3f}, mean ESS {st[:, 1].mean():.0f}')
     log(f'pool {len(pool)} templates, {len(np.unique(draws))} used, M={args.M}')
     pred = fr.emulate_template_major([(p[0], p[1], p[2], p[5]) for p in pool], draws, gT, tylen, slopes, thr, log=log,
                                      pr_scale=args.pr_scale, aT=aT, slopes_a=slopes_a, t_shrink=args.t_shrink,
                                      center=args.center, pr_center=args.pr_center, anom=anom,
-                                     shrink_v={'tasmax': args.shrink_tx, 'tasmin': args.shrink_tn}, tadd=tadd)
+                                     shrink_v={'tasmax': args.shrink_tx, 'tasmin': args.shrink_tn}, tadd=tadd,
+                                     slopes_q=slopes_q, gbar=float(pg.mean()), daily=args.daily,
+                                     slopes_sd=slopes_sd, vscale=args.vscale)
     if args.pr_gen:     # independent precipitation generator: its own template draws feed the 6 precipitation indices
         PRI = [cc.IDX.index(k) for k in ('Rx5day', 'CDD', 'CWD', 'R95p', 'R10mm', 'SDII')]
         share_p = (lambda y: args.pr_same * np.exp(-(y - 2015) / args.same_tau)) if args.pr_same > 0 else None
         draws_p = em.template_draws(P, gT, years, args.M, args.pr_bw or args.bw, np.random.default_rng(args.seed + 1),
-                                    share_p, args.same_max)
+                                    share_p, args.same_max, tilt=args.tilt, tilt_lam=args.tilt_lam)
         log(f'pr generator: bw {args.pr_bw or args.bw}, same-year share {args.pr_same}, {len(np.unique(draws_p))} templates')
         pred_p = fr.emulate_template_major([(p[0], p[1], p[2], p[5]) for p in pool], draws_p, gT, tylen, slopes, thr,
                                            log=log, pr_scale=args.pr_scale, t_shrink=args.t_shrink)
@@ -228,7 +280,7 @@ def main():
     if args.mode == 'validate':
         tr_ind = fr.truth_indices(caches[target], thr)
         s, per = cc.score_all(to_grid(tr_ind), to_grid(pred), mask2d, lats)
-        res = dict(target=target, score=s, per={k: round(v, 4) for k, v in zip(cc.IDX, per)}, **{k: v for k, v in vars(args).items() if k in ('M', 'bw', 'same_share', 'same_tau', 'same_max', 'grid', 'pr_scale', 'oracle_gmst', 'patterns', 'bw_a', 't_shrink', 'gp_actual', 'hist_min', 'drop_volc', 'resid_win', 'center', 'pr_center', 'shrink_tx', 'shrink_tn', 'bw_r', 'pr_gen', 'pr_bw', 'pr_same', 'inject', 'inject_tau', 'inject_max', 'inject_pr')})
+        res = dict(target=target, score=s, per={k: round(v, 4) for k, v in zip(cc.IDX, per)}, **{k: v for k, v in vars(args).items() if k in ('M', 'bw', 'same_share', 'same_tau', 'same_max', 'grid', 'pr_scale', 'oracle_gmst', 'patterns', 'bw_a', 't_shrink', 'gp_actual', 'hist_min', 'drop_volc', 'resid_win', 'center', 'pr_center', 'shrink_tx', 'shrink_tn', 'bw_r', 'tilt', 'tilt_lam', 'seed', 'kernel', 'hist_w', 'quad', 'daily', 'vscale', 'cresid_win', 'cresid', 'cresid_pr', 'pr_gen', 'pr_bw', 'pr_same', 'inject', 'inject_tau', 'inject_max', 'inject_pr')})
         log('RESULT', json.dumps(res))
         with open(f'{args.cache}/results.jsonl', 'a') as f:
             f.write(json.dumps(res) + '\n')
