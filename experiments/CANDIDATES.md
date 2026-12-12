@@ -1,7 +1,7 @@
 # Submission candidates (CLIxx registry)
 
 Every submission candidate gets the next free ID `CLIxx`. IDs are never reused or renumbered.
-Next free ID: **CLI07**
+Next free ID: **CLI08**
 
 **How the LB estimate is made**
 - **Native 3-fold mean:** the mean native nNSE over the held-out SSP1-2.6, SSP3-7.0 and SSP5-8.5 folds. It is what tracks the leaderboard.
@@ -15,9 +15,10 @@ Next free ID: **CLI07**
 | CLI01 | Base: bw 0.5, M 200, no shrink / same-year / correction | 0.1868 | 126 0.0267¹, 370 0.1723 (0.1742¹), 585 ≈0.20 → ≈0.134¹ | **0.0924 (actual)** | Submitted 2026-12-11 (public LB) |
 | CLI02 | bw 0.8 + temperature-delta shrink 0.9 + same-year share 0.5 (2015–2022, τ 3 y) | 0.1916 | 126 0.0305, 370 0.1739, 585 0.2109 → **0.1384** | ≈ 0.096–0.097 | Native done |
 | CLI03 | CLI02 + forced-GMST residual correction (training-SSP mean, 21-y running window) | 0.1928 | running (`climx-native-3fold-cand2`) | ≈ 0.097 | Native running |
-| CLI04 | CLI03 + remove 50% of each template's monthly temperature anomaly | pending | – | – | Lite screen running |
-| CLI05 | CLI03 + remove 100% of each template's monthly temperature anomaly | pending | – | – | Lite screen running |
-| CLI06 | CLI05 + same for log monthly precipitation | pending | – | – | Lite screen running |
+| CLI04 | CLI03 + remove 50% of each template's monthly temperature anomaly | 0.1887 | – | – | Rejected (lite) |
+| CLI05 | CLI03 + remove 100% of each template's monthly temperature anomaly | 0.1822 | – | – | Rejected (lite) |
+| CLI06 | CLI05 + same for log monthly precipitation | 0.1277 | – | – | Rejected (lite) |
+| CLI07 | CLI03 with M = 800 members (sampling error saturates by ~400) | M100 0.1928 → M200 0.1945 → M400 0.1950 → M1600 0.1951 | (M-only change; no separate native run needed) | ≈ 0.097–0.098 | Best candidate; ~1.5× CLI01 runtime |
 
 ¹ M=200 run from `climx-fullres-loso-validation-v2`.
 
@@ -25,6 +26,10 @@ Next free ID: **CLI07**
 - bw 0.3 / 1.2, shrink 0.8 / 1.1: worse or equal.
 - Aerosol pattern term and aerosol kernel width (bw_a): worse.
 - Template label = actual GMST, drop volcanic years, drop historical years before 1960 / 1980: within ±0.0005.
+- Per-variable delta shrink (tasmax / tasmin ×0.9 / ×1.1), pr delta ×0.5 / ×0: within ±0.0007 or worse.
+- Same-year share beyond 2022 (τ 6 y to 2040, τ 10 y to 2100, constant 0.2 / 0.5): equal or much worse.
+- Kernel on forced warming rate (bw_r 0.1 / 0.2 / 0.4 K/decade): 0.1907 / 0.1926 / 0.1931, mixed per fold (noise).
+- Public notebooks reviewed 2026-12-12: the top-listed ones blend index maps / other submissions (forbidden by the rules); nothing usable.
 
 ## Kaggle kernels
 - CLI01: `climx-native-3fold-base` (M=100, running) and `climx-fullres-loso-validation-v2`.

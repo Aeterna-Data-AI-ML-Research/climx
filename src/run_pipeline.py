@@ -65,6 +65,11 @@ def main():
     ap.add_argument('--gp_actual', type=float, default=0.0)  # template label = (1-a)*forced + a*actual annual GMST
     ap.add_argument('--hist_min', type=int, default=1932)    # first historical year allowed in the template pool
     ap.add_argument('--drop_volc', action='store_true')      # drop post-eruption years (Agung, El Chichon, Pinatubo)
+    ap.add_argument('--shrink_tx', type=float, default=1.0)  # extra factor on tasmax deltas (on top of t_shrink)
+    ap.add_argument('--shrink_tn', type=float, default=1.0)  # extra factor on tasmin deltas
+    ap.add_argument('--bw_r', type=float, default=0.0)       # >0: kernel width on forced warming rate [K/decade]
+    ap.add_argument('--center', type=float, default=0.0)     # remove this fraction of each template's monthly temperature anomaly
+    ap.add_argument('--pr_center', type=float, default=0.0)  # same for log monthly precipitation
     ap.add_argument('--resid_win', type=int, default=0)      # >0: add the training SSPs' mean (actual - forced) GMST,
                                                              #     smoothed with this running window [y], to all SSP forced curves
     args = ap.parse_args()
@@ -120,6 +125,8 @@ def main():
         gT = gT + rs
         g_tr = {s: g_tr[s] + rs for s in train}
         log(f'forced-model residual correction: 2015-34 mean {rs[:20].mean():+.3f} K, 2081-2100 {rs[-20:].mean():+.3f} K')
+    rate = lambda h, x: 10 * np.gradient(np.concatenate([h, x]))[len(h):]       # forced warming rate [K/decade]
+    r_hist = 10 * np.gradient(g_hist); rT = rate(g_hist, gT); r_tr = {s: rate(g_hist, g_tr[s]) for s in train}
     AER = 2                                        # forcing_features column: fast SO2 response (normalised)
     a_hist = feats[train[0]][:165, AER]; aT = feats[target][165:, AER]; a_tr = {s: feats[s][165:, AER] for s in train}
     if target in G:
@@ -148,6 +155,8 @@ def main():
                 for v in fr.VARS: pmm[v].append(c.mm[v][yi])
     pg = np.array(pg)
     pa = np.array([p[5] for p in pool])
+    prate = np.array([r_hist[p[4] - 1850] if p[3] == 'hist' else r_tr[p[3]][p[4] - 2015] for p in pool])
+    log(f'forced warming rate [K/dec]: target 2015 {rT[0]:.2f} 2050 {rT[35]:.2f} 2090 {rT[75]:.2f}; pool range {prate.min():.2f}..{prate.max():.2f}')
     slopes_a = None
     if args.patterns == 'ga':
         sl = em.fit_patterns_multi({v: np.stack(pmm[v]) for v in fr.VARS}, np.column_stack([pg, pa]))
@@ -155,18 +164,26 @@ def main():
     else:
         slopes = em.fit_patterns({v: np.stack(pmm[v]) for v in fr.VARS}, pg)
         slopes = {v: np.ascontiguousarray(slopes[v], np.float32) for v in slopes}
+    anom = None
+    if args.center > 0 or args.pr_center > 0:       # template monthly-mean anomaly vs pooled forced expectation
+        PM = {v: np.stack(pmm[v]).astype(np.float32) for v in fr.VARS}
+        PM['pr'] = np.log(PM['pr'] + 0.01)
+        mu = {v: PM[v].mean(0) for v in fr.VARS}; gbar = pg.mean()
+        anom = lambda k: {v: PM[v][k] - mu[v] - slopes[v] * np.float32(pg[k] - gbar) for v in fr.VARS}
 
     # 5. draws
     class P: pass
-    P.g = pg; P.a = pa; P.year = np.array([p[4] for p in pool]); P.is_ssp = np.array([p[3] != 'hist' for p in pool])
+    P.g = pg; P.a = pa; P.r = prate; P.year = np.array([p[4] for p in pool]); P.is_ssp = np.array([p[3] != 'hist' for p in pool])
     rng = np.random.default_rng(args.seed)
     share = (lambda y: args.same_share * np.exp(-(y - 2015) / args.same_tau)) if args.same_share > 0 else None
     years = np.arange(2015, 2101)
-    draws = em.template_draws(P, gT, years, args.M, args.bw, rng, share, args.same_max, aT=aT, bw_a=args.bw_a)
+    draws = em.template_draws(P, gT, years, args.M, args.bw, rng, share, args.same_max, aT=aT, bw_a=args.bw_a, rT=rT, bw_r=args.bw_r)
     tylen = [365] * 85 + [364]
     log(f'pool {len(pool)} templates, {len(np.unique(draws))} used, M={args.M}')
     pred = fr.emulate_template_major([(p[0], p[1], p[2], p[5]) for p in pool], draws, gT, tylen, slopes, thr, log=log,
-                                     pr_scale=args.pr_scale, aT=aT, slopes_a=slopes_a, t_shrink=args.t_shrink)
+                                     pr_scale=args.pr_scale, aT=aT, slopes_a=slopes_a, t_shrink=args.t_shrink,
+                                     center=args.center, pr_center=args.pr_center, anom=anom,
+                                     shrink_v={'tasmax': args.shrink_tx, 'tasmin': args.shrink_tn})
 
     def to_grid(a):  # (Y,15,C) -> (Y,15,ny,nx) with NaN ocean
         out = np.full((a.shape[0], a.shape[1], mask2d.size), np.nan, np.float32)
@@ -176,7 +193,7 @@ def main():
     if args.mode == 'validate':
         tr_ind = fr.truth_indices(caches[target], thr)
         s, per = cc.score_all(to_grid(tr_ind), to_grid(pred), mask2d, lats)
-        res = dict(target=target, score=s, per={k: round(v, 4) for k, v in zip(cc.IDX, per)}, **{k: v for k, v in vars(args).items() if k in ('M', 'bw', 'same_share', 'same_tau', 'same_max', 'grid', 'pr_scale', 'oracle_gmst', 'patterns', 'bw_a', 't_shrink', 'gp_actual', 'hist_min', 'drop_volc', 'resid_win')})
+        res = dict(target=target, score=s, per={k: round(v, 4) for k, v in zip(cc.IDX, per)}, **{k: v for k, v in vars(args).items() if k in ('M', 'bw', 'same_share', 'same_tau', 'same_max', 'grid', 'pr_scale', 'oracle_gmst', 'patterns', 'bw_a', 't_shrink', 'gp_actual', 'hist_min', 'drop_volc', 'resid_win', 'center', 'pr_center', 'shrink_tx', 'shrink_tn', 'bw_r')})
         log('RESULT', json.dumps(res))
         with open(f'{args.cache}/results.jsonl', 'a') as f:
             f.write(json.dumps(res) + '\n')

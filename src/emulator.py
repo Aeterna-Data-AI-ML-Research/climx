@@ -117,7 +117,8 @@ class Pool:
         return np.array([it[3] != 'hist' for it in self.items])
 
 
-def template_draws(pool, gT, years, M, bw, rng, same_year_share=None, same_year_max=0, aT=None, bw_a=0.0):
+def template_draws(pool, gT, years, M, bw, rng, same_year_share=None, same_year_max=0, aT=None, bw_a=0.0,
+                   rT=None, bw_r=0.0):
     """Returns (Y, M) indices into pool.items. Stratified sampling from kernel weights.
     same_year_share: function(year)->share of M drawn from same calendar year SSP templates."""
     gP = pool.g; pyr = pool.year; pss = pool.is_ssp
@@ -126,6 +127,8 @@ def template_draws(pool, gT, years, M, bw, rng, same_year_share=None, same_year_
         w = np.exp(-0.5 * ((gP - g) / bw) ** 2)
         if bw_a > 0 and aT is not None:                  # also match the aerosol state of the template
             w = w * np.exp(-0.5 * ((pool.a - aT[t]) / bw_a) ** 2)
+        if bw_r > 0 and rT is not None:                  # also match the forced warming rate [K/decade]
+            w = w * np.exp(-0.5 * ((pool.r - rT[t]) / bw_r) ** 2)
         w /= w.sum()
         k_same = 0
         if same_year_share is not None and y <= same_year_max:
