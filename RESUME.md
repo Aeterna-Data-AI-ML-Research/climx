@@ -22,7 +22,7 @@
 - M=100 bw=0.5: 0.1406; M=200 bw=0.7: 0.1433. SSP370 fold full pipeline lite: 0.24138.
 
 ## Final notebook (prepared 2026-12-12, smoke-tested locally)
-- `notebook/kernel-metadata.json`: `moranzavdi/climx-native-analog-emulator-lb-0-09240` (renamed with the LB score), **private**, CPU, no internet,
+- `notebook/kernel-metadata.json`: `moranzavdi/climx-native-analog-emulator-lb-0-09240` (renamed with the LB score), **public** since 2026-12-12, CPU, no internet,
   attaches the competition + the 4 cache kernels (falls back to building caches if `dtdoww/...` is attached instead).
 - Steps once validation v2 is done:
   1. `kaggle kernels output moranzavdi/climx-fullres-loso-validation-v2 -p kaggle_val2/out`
