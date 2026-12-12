@@ -108,7 +108,7 @@ def truth_indices(cache, thr, prev=None, chunk_years=10):
 
 
 def emulate_template_major(pool, draws, gT, target_ylen, slopes, thr, log=print, first_year_noprev=True, pr_scale=1.0,
-                           aT=None, slopes_a=None, t_shrink=1.0, center=0.0, pr_center=0.0, anom=None, shrink_v=None):
+                           aT=None, slopes_a=None, t_shrink=1.0, center=0.0, pr_center=0.0, anom=None, shrink_v=None, tadd=None):
     """pool: list of (cache, year_index, gforced[, aerosol]). draws (Y, M) pool indices.
     Optional second predictor: slopes_a (dict var -> (12, C)) times (aT[t] - aP); t_shrink scales temperature deltas.
     centering: anom(k) -> dict var -> (12, C) monthly-mean anomaly of template k vs its forced expectation (pr in log);
@@ -150,7 +150,12 @@ def emulate_template_major(pool, draws, gT, target_ylen, slopes, thr, log=print,
             tx = d['tasmax'][off:off + L] + (ts * np.float32(sv.get('tasmax', 1.0)) * dT['tasmax'])[mon]
             tn = d['tasmin'][off:off + L] + (ts * np.float32(sv.get('tasmin', 1.0)) * dT['tasmin'])[mon]
             tg = d['tas'][off:off + L] + (ts * np.float32(sv.get('tas', 1.0)) * dT['tas'])[mon]
+            if tadd is not None and t in tadd:      # shared early-years anomaly (monthly, per cell) added to all members
+                ad = tadd[t]
+                tx = tx + ad['tasmax'][mon]; tn = tn + ad['tasmin'][mon]; tg = tg + ad['tas'][mon]
             pfac = np.exp(dT['pr'] * np.float32(pr_scale)).astype(np.float32)
+            if tadd is not None and t in tadd and 'pr' in tadd[t]:
+                pfac = pfac * np.exp(tadd[t]['pr']).astype(np.float32)
             pr = d['pr'][off:off + L] * pfac[mon]
             if has_prev and not (first_year_noprev and t == 0):
                 pp = d['pr'][0:4] * pfac[11]; npv = 4

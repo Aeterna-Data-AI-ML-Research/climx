@@ -29,6 +29,8 @@ Next free ID: **CLI08**
 - Per-variable delta shrink (tasmax / tasmin ×0.9 / ×1.1), pr delta ×0.5 / ×0: within ±0.0007 or worse.
 - Same-year share beyond 2022 (τ 6 y to 2040, τ 10 y to 2100, constant 0.2 / 0.5): equal or much worse.
 - Kernel on forced warming rate (bw_r 0.1 / 0.2 / 0.4 K/decade): 0.1907 / 0.1926 / 0.1931, mixed per fold (noise).
+- Separate precipitation generator (own draws, no same-year share; pr kernel 0.8 / 1.5 / 3.0 K): 0.1945 / 0.1925 / 0.1905 vs 0.1945 at M200 — wider pr kernels lose real pr signal.
+- Shared early-years anomaly injection (training-SSP mean same-year monthly anomaly added to all members, ×0.5 / ×1, with or instead of same-year templates, ±pr): 0.1809–0.1930 vs 0.1945 — worse in every variant.
 - Public notebooks reviewed 2026-12-12: the top-listed ones blend index maps / other submissions (forbidden by the rules); nothing usable.
 
 ## Kaggle kernels

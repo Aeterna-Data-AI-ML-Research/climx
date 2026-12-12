@@ -67,6 +67,13 @@ def main():
     ap.add_argument('--drop_volc', action='store_true')      # drop post-eruption years (Agung, El Chichon, Pinatubo)
     ap.add_argument('--shrink_tx', type=float, default=1.0)  # extra factor on tasmax deltas (on top of t_shrink)
     ap.add_argument('--shrink_tn', type=float, default=1.0)  # extra factor on tasmin deltas
+    ap.add_argument('--inject', type=float, default=0.0)     # add this x training-SSP mean same-year monthly anomaly (temps)
+    ap.add_argument('--inject_tau', type=float, default=3.0) #   decaying with this e-folding time [y]
+    ap.add_argument('--inject_max', type=int, default=2022)  #   up to this year
+    ap.add_argument('--inject_pr', type=float, default=0.0)  # same for log monthly precipitation
+    ap.add_argument('--pr_gen', action='store_true')         # separate precipitation generator (own draws) for pr indices
+    ap.add_argument('--pr_bw', type=float, default=0.0)      # its kernel width [K] (0: same as --bw)
+    ap.add_argument('--pr_same', type=float, default=0.0)    # its same-year share (default none)
     ap.add_argument('--bw_r', type=float, default=0.0)       # >0: kernel width on forced warming rate [K/decade]
     ap.add_argument('--center', type=float, default=0.0)     # remove this fraction of each template's monthly temperature anomaly
     ap.add_argument('--pr_center', type=float, default=0.0)  # same for log monthly precipitation
@@ -171,6 +178,25 @@ def main():
         mu = {v: PM[v].mean(0) for v in fr.VARS}; gbar = pg.mean()
         anom = lambda k: {v: PM[v][k] - mu[v] - slopes[v] * np.float32(pg[k] - gbar) for v in fr.VARS}
 
+    tadd = None
+    if args.inject > 0 or args.inject_pr > 0:   # predictable part of early-years internal variability (shared 2015 branch state)
+        gbar = pg.mean(); tadd = {}
+        mu = {v: np.stack(pmm[v]).astype(np.float64) for v in fr.VARS}
+        mu['pr'] = np.log(mu['pr'] + 0.01); mu = {v: mu[v].mean(0) for v in fr.VARS}
+        for t in range(args.inject_max - 2015 + 1):
+            w = np.exp(-t / args.inject_tau)
+            an = {}
+            for v in fr.VARS:
+                a = []
+                for s_ in train:
+                    x = caches[s_].mm[v][t].astype(np.float64)
+                    if v == 'pr': x = np.log(x + 0.01)
+                    a.append(x - mu[v] - slopes[v] * (g_tr[s_][t] - gbar))
+                an[v] = np.mean(a, 0)
+            tadd[t] = {v: (args.inject * w * an[v]).astype(np.float32) for v in ('tasmax', 'tasmin', 'tas')}
+            if args.inject_pr > 0: tadd[t]['pr'] = (args.inject_pr * w * an['pr']).astype(np.float32)
+        log(f"inject: 2015 mean |tas anomaly| {np.abs(tadd[0]['tas']).mean():.3f} K")
+
     # 5. draws
     class P: pass
     P.g = pg; P.a = pa; P.r = prate; P.year = np.array([p[4] for p in pool]); P.is_ssp = np.array([p[3] != 'hist' for p in pool])
@@ -183,7 +209,16 @@ def main():
     pred = fr.emulate_template_major([(p[0], p[1], p[2], p[5]) for p in pool], draws, gT, tylen, slopes, thr, log=log,
                                      pr_scale=args.pr_scale, aT=aT, slopes_a=slopes_a, t_shrink=args.t_shrink,
                                      center=args.center, pr_center=args.pr_center, anom=anom,
-                                     shrink_v={'tasmax': args.shrink_tx, 'tasmin': args.shrink_tn})
+                                     shrink_v={'tasmax': args.shrink_tx, 'tasmin': args.shrink_tn}, tadd=tadd)
+    if args.pr_gen:     # independent precipitation generator: its own template draws feed the 6 precipitation indices
+        PRI = [cc.IDX.index(k) for k in ('Rx5day', 'CDD', 'CWD', 'R95p', 'R10mm', 'SDII')]
+        share_p = (lambda y: args.pr_same * np.exp(-(y - 2015) / args.same_tau)) if args.pr_same > 0 else None
+        draws_p = em.template_draws(P, gT, years, args.M, args.pr_bw or args.bw, np.random.default_rng(args.seed + 1),
+                                    share_p, args.same_max)
+        log(f'pr generator: bw {args.pr_bw or args.bw}, same-year share {args.pr_same}, {len(np.unique(draws_p))} templates')
+        pred_p = fr.emulate_template_major([(p[0], p[1], p[2], p[5]) for p in pool], draws_p, gT, tylen, slopes, thr,
+                                           log=log, pr_scale=args.pr_scale, t_shrink=args.t_shrink)
+        pred[:, PRI] = pred_p[:, PRI]
 
     def to_grid(a):  # (Y,15,C) -> (Y,15,ny,nx) with NaN ocean
         out = np.full((a.shape[0], a.shape[1], mask2d.size), np.nan, np.float32)
@@ -193,7 +228,7 @@ def main():
     if args.mode == 'validate':
         tr_ind = fr.truth_indices(caches[target], thr)
         s, per = cc.score_all(to_grid(tr_ind), to_grid(pred), mask2d, lats)
-        res = dict(target=target, score=s, per={k: round(v, 4) for k, v in zip(cc.IDX, per)}, **{k: v for k, v in vars(args).items() if k in ('M', 'bw', 'same_share', 'same_tau', 'same_max', 'grid', 'pr_scale', 'oracle_gmst', 'patterns', 'bw_a', 't_shrink', 'gp_actual', 'hist_min', 'drop_volc', 'resid_win', 'center', 'pr_center', 'shrink_tx', 'shrink_tn', 'bw_r')})
+        res = dict(target=target, score=s, per={k: round(v, 4) for k, v in zip(cc.IDX, per)}, **{k: v for k, v in vars(args).items() if k in ('M', 'bw', 'same_share', 'same_tau', 'same_max', 'grid', 'pr_scale', 'oracle_gmst', 'patterns', 'bw_a', 't_shrink', 'gp_actual', 'hist_min', 'drop_volc', 'resid_win', 'center', 'pr_center', 'shrink_tx', 'shrink_tn', 'bw_r', 'pr_gen', 'pr_bw', 'pr_same', 'inject', 'inject_tau', 'inject_max', 'inject_pr')})
         log('RESULT', json.dumps(res))
         with open(f'{args.cache}/results.jsonl', 'a') as f:
             f.write(json.dumps(res) + '\n')
