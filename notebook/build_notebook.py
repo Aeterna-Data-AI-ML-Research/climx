@@ -24,6 +24,7 @@ SAME_DEF = VAL.get('same_share', 0.0)
 VAL_TABLE = VAL.get('table_md', '_Validation table is filled from `notebook/validation.json` at build time._')
 VAL_PER = VAL.get('per_index_md', '')
 VAL_NOTE = VAL.get('selection_note', '')
+TITLE = json.load(open(f'{ROOT}/notebook/kernel-metadata.json'))['title']   # Kaggle title, e.g. '... | LB 0.09240'
 RUNTIME = VAL.get('runtime_note', 'about 2 to 6 h on a 4-core Kaggle CPU session, depending on the number of members')
 
 
@@ -42,7 +43,9 @@ def code(s, hide_input=False, hide_output=False):
 
 # =============================================================================================== intro
 md(f"""
-# ClimX | Native-grid analog emulator: forced warming + real daily weather
+# {TITLE}
+
+### Native-grid analog emulator: forced warming + real daily weather
 
 **Main track, deterministic. A daily-field emulator on the native 192×288 grid that follows the rules: indices are
 computed from emulated daily fields, the only operation on index maps is an unweighted mean over realizations,
