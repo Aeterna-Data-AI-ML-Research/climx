@@ -1,0 +1,62 @@
+[{"stream_name":"stdout","time":5.66156479,"data":"01:55:16 grid (192, 288), land cells 27871\n"}
+,{"stream_name":"stdout","time":14.338826612,"data":"01:55:25 thresholds\n"}
+,{"stream_name":"stdout","time":82.511796662,"data":"01:56:33 GMST rmse vs actual 0.218\n"}
+,{"stream_name":"stdout","time":83.641661956,"data":"01:56:34 pool 252 templates, 244 used, M=100\n"}
+,{"stream_name":"stdout","time":87.775087863,"data":"01:56:38   template 1/244  4s\n"}
+,{"stream_name":"stdout","time":147.996880517,"data":"01:57:39   template 21/244  64s\n"}
+,{"stream_name":"stdout","time":198.37624373,"data":"01:58:29   template 41/244  115s\n"}
+,{"stream_name":"stdout","time":255.452905576,"data":"01:59:26   template 61/244  172s\n"}
+,{"stream_name":"stdout","time":355.548492519,"data":"02:01:06   template 81/244  272s\n"}
+,{"stream_name":"stdout","time":503.82734797,"data":"02:03:34   template 101/244  420s\n"}
+,{"stream_name":"stdout","time":675.697176146,"data":"02:06:26   template 121/244  592s\n"}
+,{"stream_name":"stdout","time":808.073652454,"data":"02:08:39   template 141/244  724s\n"}
+,{"stream_name":"stdout","time":864.739023838,"data":"02:09:35   template 161/244  781s\n"}
+,{"stream_name":"stdout","time":971.262572551,"data":"02:11:22   template 181/244  888s\n"}
+,{"stream_name":"stdout","time":1151.648989178,"data":"02:14:22   template 201/244  1068s\n"}
+,{"stream_name":"stdout","time":1271.980735774,"data":"02:16:23   template 221/244  1188s\n"}
+,{"stream_name":"stdout","time":1305.414924146,"data":"02:16:56   template 241/244  1222s\n"}
+,{"stream_name":"stdout","time":1350.650292886,"data":"02:17:41 RESULT {\"target\": \"ssp126\", \"score\": 0.030474596054960605, \"per\": {\"TXx\": -0.0042, \"TNn\": -0.028, \"SU\": 0.0134, \"TR\": 0.0523, \"FD\": -0.0061, \"ID\": 0.0182, \"WSDI\": -0.0078, \"CSDI\": -0.0178, \"GSL\": 0.5331, \"Rx5day\": -0.0146, \"CDD\": -0.0169, \"CWD\": -0.0149, \"R95p\": -0.0168, \"R10mm\": -0.0177, \"SDII\": -0.015}, \"grid\": \"full\", \"M\": 100, \"bw\": 0.8, \"same_share\": 0.5, \"same_tau\": 3.0, \"same_max\": 2022, \"pr_scale\": 1.0, \"oracle_gmst\": false, \"patterns\": \"g\", \"bw_a\": 0.0, \"t_shrink\": 0.9}\n"}
+,{"stream_name":"stdout","time":1352.239966475,"data":"run {'target': 'ssp126', 'args': ['--M', 100, '--bw', 0.8, '--t_shrink', 0.9, '--same_share', 0.5]} rc 0 elapsed 1350 s peakRSS GB 28.20414\n"}
+,{"stream_name":"stdout","time":1354.121684999,"data":"02:17:45 grid (192, 288), land cells 27871\n"}
+,{"stream_name":"stdout","time":1364.124787023,"data":"02:17:55 GMST rmse vs actual 0.160\n"}
+,{"stream_name":"stdout","time":1365.496132817,"data":"02:17:56 pool 252 templates, 252 used, M=100\n"}
+,{"stream_name":"stdout","time":1368.492449463,"data":"02:17:59   template 1/252  3s\n"}
+,{"stream_name":"stdout","time":1406.717164234,"data":"02:18:37   template 21/252  41s\n"}
+,{"stream_name":"stdout","time":1439.599175282,"data":"02:19:10   template 41/252  74s\n"}
+,{"stream_name":"stdout","time":1481.219649019,"data":"02:19:52   template 61/252  116s\n"}
+,{"stream_name":"stdout","time":1542.196545896,"data":"02:20:53   template 81/252  177s\n"}
+,{"stream_name":"stdout","time":1636.537976763,"data":"02:22:27   template 101/252  271s\n"}
+,{"stream_name":"stdout","time":1758.175085918,"data":"02:24:29   template 121/252  393s\n"}
+,{"stream_name":"stdout","time":1887.041226414,"data":"02:26:38   template 141/252  522s\n"}
+,{"stream_name":"stdout","time":2010.849720641,"data":"02:28:41   template 161/252  645s\n"}
+,{"stream_name":"stdout","time":2114.270417805,"data":"02:30:25   template 181/252  749s\n"}
+,{"stream_name":"stdout","time":2249.267247652,"data":"02:32:40   template 201/252  884s\n"}
+,{"stream_name":"stdout","time":2407.797653555,"data":"02:35:18   template 221/252  1042s\n"}
+,{"stream_name":"stdout","time":2516.000679328,"data":"02:37:07   template 241/252  1151s\n"}
+,{"stream_name":"stdout","time":2598.784419192,"data":"02:38:29 RESULT {\"target\": \"ssp370\", \"score\": 0.17394065105249173, \"per\": {\"TXx\": 0.3112, \"TNn\": 0.2013, \"SU\": 0.3107, \"TR\": 0.3871, \"FD\": 0.1924, \"ID\": 0.1912, \"WSDI\": 0.4593, \"CSDI\": -0.0084, \"GSL\": 0.595, \"Rx5day\": -0.0092, \"CDD\": -0.008, \"CWD\": -0.0099, \"R95p\": 0.0039, \"R10mm\": -0.0043, \"SDII\": -0.003}, \"grid\": \"full\", \"M\": 100, \"bw\": 0.8, \"same_share\": 0.5, \"same_tau\": 3.0, \"same_max\": 2022, \"pr_scale\": 1.0, \"oracle_gmst\": false, \"patterns\": \"g\", \"bw_a\": 0.0, \"t_shrink\": 0.9}\n"}
+,{"stream_name":"stdout","time":2599.980300162,"data":"run {'target': 'ssp370', 'args': ['--M', 100, '--bw', 0.8, '--t_shrink', 0.9, '--same_share', 0.5]} rc 0 elapsed 2598 s peakRSS GB 30.230308\n"}
+,{"stream_name":"stdout","time":2602.506890978,"data":"02:38:33 grid (192, 288), land cells 27871\n"}
+,{"stream_name":"stdout","time":2613.975806436,"data":"02:38:45 GMST rmse vs actual 0.172\n"}
+,{"stream_name":"stdout","time":2616.853845512,"data":"02:38:47 pool 252 templates, 252 used, M=100\n"}
+,{"stream_name":"stdout","time":2619.605938063,"data":"02:38:50   template 1/252  3s\n"}
+,{"stream_name":"stdout","time":2650.990165044,"data":"02:39:22   template 21/252  34s\n"}
+,{"stream_name":"stdout","time":2678.827891456,"data":"02:39:49   template 41/252  62s\n"}
+,{"stream_name":"stdout","time":2711.368188159,"data":"02:40:22   template 61/252  95s\n"}
+,{"stream_name":"stdout","time":2758.907495354,"data":"02:41:10   template 81/252  142s\n"}
+,{"stream_name":"stdout","time":2839.627524311,"data":"02:42:30   template 101/252  223s\n"}
+,{"stream_name":"stdout","time":2942.119081161,"data":"02:44:13   template 121/252  325s\n"}
+,{"stream_name":"stdout","time":3050.328808437,"data":"02:46:01   template 141/252  433s\n"}
+,{"stream_name":"stdout","time":3157.86050285,"data":"02:47:48   template 161/252  541s\n"}
+,{"stream_name":"stdout","time":3240.207951007,"data":"02:49:11   template 181/252  623s\n"}
+,{"stream_name":"stdout","time":3344.532757631,"data":"02:50:55   template 201/252  728s\n"}
+,{"stream_name":"stdout","time":3502.980970876,"data":"02:53:34   template 221/252  886s\n"}
+,{"stream_name":"stdout","time":3672.7075732,"data":"02:56:23   template 241/252  1056s\n"}
+,{"stream_name":"stdout","time":3847.84489757,"data":"02:59:18 RESULT {\"target\": \"ssp585\", \"score\": 0.2108674881827663, \"per\": {\"TXx\": 0.4113, \"TNn\": 0.2898, \"SU\": 0.3968, \"TR\": 0.4689, \"FD\": 0.2054, \"ID\": 0.2375, \"WSDI\": 0.5702, \"CSDI\": -0.0062, \"GSL\": 0.6057, \"Rx5day\": -0.0093, \"CDD\": -0.0073, \"CWD\": -0.0087, \"R95p\": 0.0077, \"R10mm\": 0.0005, \"SDII\": 0.0007}, \"grid\": \"full\", \"M\": 100, \"bw\": 0.8, \"same_share\": 0.5, \"same_tau\": 3.0, \"same_max\": 2022, \"pr_scale\": 1.0, \"oracle_gmst\": false, \"patterns\": \"g\", \"bw_a\": 0.0, \"t_shrink\": 0.9}\n"}
+,{"stream_name":"stdout","time":3848.882079124,"data":"run {'target': 'ssp585', 'args': ['--M', 100, '--bw', 0.8, '--t_shrink', 0.9, '--same_share', 0.5]} rc 0 elapsed 3847 s peakRSS GB 30.230308\n"}
+,{"stream_name":"stderr","time":3851.674390537,"data":"/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\\|'\n"}
+,{"stream_name":"stderr","time":3851.674421247,"data":"  cells[i][c] = re.sub('\\\\\\\\\\|', '|', cell)\n"}
+,{"stream_name":"stderr","time":3852.004185476,"data":"/usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\\_'\n"}
+,{"stream_name":"stderr","time":3852.004222256,"data":"  text = re.sub(r'_', '\\_', text) # Escape underscores in display text\n"}
+,{"stream_name":"stderr","time":3852.964399073,"data":"[NbConvertApp] Converting notebook __script__.ipynb to html\n"}
+,{"stream_name":"stderr","time":3854.065071794,"data":"[NbConvertApp] Writing 359759 bytes to __results__.html\n"}
+]
